@@ -86,6 +86,7 @@ pub struct PanelDrive<'a> {
     pub scan: Scan,
 }
 
+#[derive(Clone)]
 pub struct PanelState {
     surface: Surface,
     pub rgba: Vec<u8>,

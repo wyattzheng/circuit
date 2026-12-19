@@ -20,6 +20,9 @@ impl Solver {
             return Err("invalid window or changed integration step".into());
         }
         let sys = &self.system;
+        if !sys.ports.program.is_empty() {
+            return Err("nonlinear circuits require an implicit port solve".into());
+        }
         sys.read(&self.state, probe)?;
         let drive = sys.drives.get(w.source).ok_or("unknown drive")?;
         let steps = self

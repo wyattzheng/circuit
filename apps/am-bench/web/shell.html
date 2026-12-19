@@ -1,7 +1,7 @@
 <style>
 :root{color-scheme:light;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif}
 html,body{position:fixed;inset:0;margin:0;padding:0;overflow:hidden;overscroll-behavior:none;background:#dbc09f}
-body>main,#space #labels,#space #key,#space #focus{display:none!important}
+*{box-sizing:border-box}button{cursor:pointer}
 body #space{position:fixed;inset:0;margin:0;width:100%;height:100%;min-height:0;max-height:none;overflow:hidden;background:transparent;border:0;border-radius:0;isolation:isolate}
 body #stage{display:block;border-radius:0;position:absolute;inset:0;width:100%;height:100%;outline:none;touch-action:none;cursor:grab}
 body #stage:active{cursor:grabbing}
@@ -45,15 +45,13 @@ body #stage:active{cursor:grabbing}
 #space #cvTuner[hidden]{display:none!important}
 #space #cvTuner{margin:0;width:min(345px,94vw);display:flex;flex-direction:column;gap:12px;align-items:stretch}
 #space #cvTuner :is(b,output,#cvMark){color:inherit}
-#space #cvTuner .cvReading{justify-content:space-between}
-#space #cvError,#space .cvTicks{color:#67686a}
-#space #cvTuner #cvHint{display:none}
+#space #cvTuner .cvReading{display:flex;gap:8px;justify-content:space-between}
 #space #cvTuner button{background:#edeef0;color:#171819;border:none;border-radius:12px;flex:auto;height:36px}
 #space #cvTuner #cvDial{accent-color:#232426}
-#space #cvTuner .cvRail button{flex:none}
 #space #quick #quickInput{margin:0}
 #space #quick button{height:38px;padding:0 12px}
-#alert{width:auto;max-width:90vw;text-align:center;padding:11px 18px;font-weight:400;line-height:1.4;font-size:13px}
+#space:has(#quick:not([hidden]),#cvTuner:not([hidden]))~#alert{visibility:hidden}
+#alert{pointer-events:none;width:auto;max-width:90vw;text-align:center;padding:11px 18px;font-weight:400;line-height:1.4;font-size:13px}
 @media(max-width:560px){
  #dock{bottom:calc(18px + env(safe-area-inset-bottom,0px));gap:3px;padding:5px;border-radius:27px}
  #dock #types button{gap:5px;padding:0 clamp(10px,3.1vw,15px)}
@@ -66,6 +64,7 @@ body #stage:active{cursor:grabbing}
 @media(prefers-reduced-motion:reduce){#dock button{transition:none}}
 </style>
 <nav id="dock" aria-label="收音机">
+  <div id="types" role="group" aria-label="接收方式"><button type="button" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 12h4M6 4l13 8-13 8ZM19 12h3"/></svg>直放</button><button type="button" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 9a8 8 0 1 0-.4 7M20 4v5h-5M8 12h2l1.5-3 2 6 1.5-3h1"/></svg>再生</button><button type="button" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 7h2c6 0 9 10 15 10h3M2 17h2C10 17 13 7 19 7h3M19 4l3 3-3 3m0 4 3 3-3 3"/></svg>超外差</button></div>
   <span class="divide"></span>
   <button id="audioSwitch" type="button" aria-label="试听" title="试听" aria-pressed="false" disabled>
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3z"/>
@@ -73,56 +72,3 @@ body #stage:active{cursor:grabbing}
   </button>
 </nav>
 <div id="alert" role="status" hidden></div>
-<script>
-;(()=>{
- const id=k=>document.getElementById(k),dock=id('dock'),types=id('types')
- // Isolate the legacy controls, which still supply command bindings during migration.
- document.querySelector('main').hidden=true
- document.body.insertBefore(id('space'),dock)
- dock.prepend(types)
- id('cvTuner').hidden=true
- id('space').append(id('cvTuner'))
- types.addEventListener('click',()=>{id('cvTuner').hidden=true;id('quick').hidden=true})
- id('tags').checked=false
- id('stage').setAttribute('aria-label','中波收音机三维实验台')
- id('stage').setAttribute('tabindex','0')
- types.setAttribute('role','group')
- types.setAttribute('aria-label','接收方式')
- const icons=[
-   'M2 12h4M6 4l13 8-13 8ZM19 12h3',
-   'M20 9a8 8 0 1 0-.4 7M20 4v5h-5M8 12h2l1.5-3 2 6 1.5-3h1',
-   'M2 7h2c6 0 9 10 15 10h3M2 17h2C10 17 13 7 19 7h3M19 4l3 3-3 3m0 4 3 3-3 3'
- ]
- for(const [i,btn] of [...types.children].entries()){
-   btn.insertAdjacentHTML('afterbegin','<svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+icons[i]+'"/></svg>')
-   const sync=()=>btn.setAttribute('aria-pressed',String(btn.classList.contains('on')))
-   new MutationObserver(sync).observe(btn,{attributes:true,attributeFilter:['class']})
-   sync()
- }
- const play=id('play'),audio=id('audioSwitch')
- function updateAudio(){
-   const on=play.textContent.includes('暂停')
-   audio.setAttribute('aria-pressed',String(on))
-   audio.setAttribute('aria-label',audio.title=on?'暂停试听':'试听')
-   audio.disabled=play.disabled||document.querySelector('main').inert
- }
- new MutationObserver(updateAudio).observe(play,{childList:true,attributes:true})
- new MutationObserver(updateAudio).observe(document.querySelector('main'),{attributes:true,attributeFilter:['inert']})
- audio.onclick=()=>play.click()
- let timer
- const alert=id('alert')
- function warn(msg){
-   alert.textContent=msg;alert.hidden=false
-   clearTimeout(timer);timer=setTimeout(()=>alert.hidden=true,4500)
- }
- new MutationObserver(()=>{
-   const note=id('note')
-   if(note.classList.contains('warn')&&/失败|未收敛|起振风险|检查元件|不能|无效/.test(note.textContent))warn(note.textContent)
- }).observe(id('note'),{childList:true,attributes:true})
- window.addEventListener('keydown',e=>{
-   if(e.key==='Escape'){id('quick').hidden=true;id('cvTuner').hidden=true;window.room?.look(0)}
-   if(e.target===id('stage')&&e.key==='Home')window.room?.look(0)
- })
- id('stage').addEventListener('pointerdown',()=>{id('quick').hidden=true;id('cvTuner').hidden=true;alert.hidden=true})
-})()
-</script>

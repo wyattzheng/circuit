@@ -43,16 +43,25 @@ impl Circuit {
         nets: [&str; N],
         at: Point,
     ) -> Result<()> {
+        return self.mount(id, Rc::new(model), &nets, at);
+    }
+    pub fn mount(
+        &mut self,
+        id: &str,
+        model: Rc<dyn Element>,
+        nets: &[&str],
+        at: Point,
+    ) -> Result<()> {
         if !valid(id) || self.parts.iter().any(|p| p.id == id) {
             return Err(format!("duplicate or invalid instance {id}"));
         }
-        if N != model.ports() || nets.iter().any(|n| !valid(n)) || !at.finite() {
+        if nets.len() != model.ports() || nets.iter().any(|n| !valid(n)) || !at.finite() {
             return Err(format!("invalid ports or placement on {id}"));
         }
         self.parts.push(Part {
             id: id.into(),
-            model: Rc::new(model),
-            nets: nets.map(String::from).into(),
+            model,
+            nets: nets.iter().map(|s| String::from(*s)).collect(),
             at,
         });
         Ok(())
@@ -152,10 +161,11 @@ impl Circuit {
                         .participants
                         .iter()
                         .any(|src| !out[start..].iter().any(|p| p.id == *src))
-                    || item
-                        .pins
-                        .iter()
-                        .any(|pin| !out[start..].iter().any(|p| p.pins.contains(pin)))
+                    || item.pins.iter().any(|pin| {
+                        !out[start..].iter().any(|p| {
+                            p.pins.contains(pin) || matches!(pin,Var::Current(name) if name==&p.id)
+                        })
+                    })
                 {
                     return Err(format!("invalid or duplicate expansion {id}"));
                 }

@@ -1,111 +1,231 @@
-//! The host transfers one contiguous array per attribute and never calls per pixel.
-use circuit_core::{ClockedElement, DisplayState, Surface};
-use circuit_elements::instruments::{Backlight, PanelDrive, PanelSettings, PanelState, Scan, Tft};
+//! A single binary exchange per command. The UI instance owns replay state.
+//! Only the serial worker instance allocates a nonlinear solve.
+use crate::{
+    capture::Capture,
+    fixture::*,
+    hardware::SCOPE,
+    signals::{BLOCK, RATE},
+};
+use circuit_core::{ClockedElement, Result};
+use circuit_elements::instruments::{PanelDrive, PanelSettings, PanelState, Scan, scope_words};
+use serde_json::{Value, json};
 use std::cell::RefCell;
-
-struct Transfer {
-    panel: Tft,
+#[derive(Default)]
+struct App {
+    dial: crate::tuning::Dial,
+    bytes: Vec<u8>,
+    session: Option<Capture>,
+    screen: Option<Replay>,
+    tap: String,
+}
+struct Replay {
+    codes: Vec<i16>,
+    vdd: f64,
     state: PanelState,
-    words: Vec<u16>,
-    parameters: [f64; 22],
+    pos: usize,
 }
-thread_local! {
-    static TRANSFER: RefCell<Option<Transfer>>=const{RefCell::new(None)};
-}
-
+thread_local! {static APP:RefCell<App>=RefCell::new(App::default());}
 #[unsafe(no_mangle)]
-pub extern "C" fn prepare(width: usize, height: usize) -> bool {
-    let surface = Surface { width, height };
-    TRANSFER.with_borrow_mut(|slot| {
-        if slot.as_ref().is_some_and(|t| t.panel.surface == surface) {
-            return true;
+pub extern "C" fn dial(aim: f64, dir: i32) -> f64 {
+    APP.with_borrow_mut(|a| {
+        if dir == 2 {
+            a.dial.grip(aim);
+            aim
+        } else {
+            a.dial.adjust(aim, dir)
         }
-        let Ok(state) = PanelState::new(surface) else {
-            return false;
+    })
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn reserve(len: usize) -> usize {
+    APP.with_borrow_mut(|a| {
+        a.bytes.resize(len, 0);
+        a.bytes.as_mut_ptr() as usize
+    })
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn address() -> usize {
+    APP.with_borrow(|a| a.bytes.as_ptr() as usize)
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn request(command: u32) -> i32 {
+    APP.with_borrow_mut(|a| match a.call(command) {
+        Ok(()) => a.bytes.len() as i32,
+        Err(msg) => {
+            a.bytes = msg.into_bytes();
+            -(a.bytes.len() as i32)
+        }
+    })
+}
+impl App {
+    fn call(&mut self, command: u32) -> Result<()> {
+        match command {
+            0 | 1 => {
+                let data: Value = serde_json::from_slice(&self.bytes).map_err(|e| e.to_string())?;
+                let c = Configuration {
+                    index: data["index"].as_u64().ok_or("unknown circuit")? as usize,
+                    tap: data["tap"].as_u64().map(|x| x as usize),
+                    cells: data["cells"] == true,
+                    open: data["open"] == true,
+                    tank: data["tank"] == true,
+                    flip: data["flip"] == true,
+                    changes: serde_json::from_value(data["changes"].clone())
+                        .map_err(|e| e.to_string())?,
+                };
+                if c.index > 5 {
+                    return Err("invalid circuit".into());
+                }
+                if command == 1 {
+                    self.session = Some(Capture::new(&c)?);
+                    self.bytes.clear();
+                    return Ok(());
+                }
+                let mut f = Fixture::load(&c)?;
+                self.tap = f.terminals["scope"]["labels"][f.tap]
+                    .as_str()
+                    .unwrap()
+                    .to_string();
+                let mut values = json!({});
+                for part in &f.parts {
+                    let id = text(part, "ref");
+                    let p = &part["params"];
+                    let (unit, scale, value) = match text(part, "type") {
+                        "Resistor" | "LeadedResistor" => (
+                            "Ω",
+                            1.,
+                            num(p, "ohm")
+                                - part["contacts"]
+                                    .as_array()
+                                    .into_iter()
+                                    .flatten()
+                                    .map(|x| num(x, "ohm"))
+                                    .sum::<f64>(),
+                        ),
+                        "Capacitor" | "VariableCapacitor" if num(p, "farad") >= 1e-9 => {
+                            ("nF", 1e-9, num(p, "farad"))
+                        }
+                        "Capacitor" | "VariableCapacitor" => ("pF", 1e-12, num(p, "farad")),
+                        "S9018" => ("hFE", 1., num(p, "hfe")),
+                        _ => continue,
+                    };
+                    values[id] =
+                        json!({"unit":unit,"scale":scale,"value":(value/scale*1e6).round()/1e6})
+                }
+                // Resistor rings and labels belong to the same revision as the terminals.
+                for object in f.view["parts"].as_array_mut().unwrap() {
+                    let key = object["userData"]["key"].as_str().unwrap_or("").to_owned();
+                    let id = match key.as_str() {
+                        "b1" => "Q1",
+                        "b2" => "Q2",
+                        "bx" => "QX",
+                        "cf" => "CF",
+                        _ => &key,
+                    };
+                    let Some(value) = values[id]["value"].as_f64() else {
+                        continue;
+                    };
+                    let unit = values[id]["unit"].as_str().unwrap_or_default();
+                    object["userData"]["title"] = json!(format!("{id} · {value} {unit}"));
+                    if unit == "Ω"
+                        && value >= 10.
+                        && value < 1e9
+                        && object["children"].as_array().is_some_and(|x| x.len() == 7)
+                    {
+                        let colors = [
+                            0x272727, 0x783f25, 0xdc3e35, 0xeb762b, 0xf4dc24, 0x21844d, 0x3771be,
+                            0x953c97, 0x949895, 0xf5f5ef,
+                        ];
+                        let mut e = value.log10().floor() as usize - 1;
+                        let mut digits = (value / 10f64.powi(e as i32)).round() as usize;
+                        if digits == 100 {
+                            digits = 10;
+                            e += 1
+                        }
+                        for (k, n) in [digits / 10, digits % 10, e].into_iter().enumerate() {
+                            object["children"][k + 3]["args"][3] = json!(colors[n])
+                        }
+                    }
+                }
+                self.bytes =
+                    serde_json::to_vec(&json!({"geometry":f.view,"values":values,"tap":self.tap}))
+                        .map_err(|e| e.to_string())?;
+            }
+            2 => {
+                let c = self.session.as_mut().ok_or("uninitialized circuit")?;
+                c.advance()?;
+                self.bytes = c.packet()?
+            }
+            3 => {
+                let c = self.session.as_ref().ok_or("uninitialized circuit")?;
+                self.bytes = c
+                    .receiver
+                    .sound(32768)?
+                    .into_iter()
+                    .flat_map(f32::to_le_bytes)
+                    .collect()
+            }
+            4 => {
+                if self.bytes.len() != 88 + 2 * BLOCK + 160 * 80 * 4 {
+                    return Err("incomplete ADC record".into());
+                }
+                let vdd = f64::from_le_bytes(self.bytes[24..32].try_into().unwrap());
+                let codes = self.bytes[88..88 + BLOCK * 2]
+                    .chunks_exact(2)
+                    .map(|v| i16::from_le_bytes([v[0], v[1]]))
+                    .collect();
+                let repeat = f64::from_le_bytes(self.bytes[16..24].try_into().unwrap()) > 1.;
+                let state = if repeat && self.screen.is_some() {
+                    self.screen.take().unwrap().state
+                } else {
+                    PanelState::new(SCOPE.surface)?
+                };
+                self.screen = Some(Replay {
+                    vdd,
+                    codes,
+                    pos: 0,
+                    state,
+                });
+                let mut packet = self.bytes[..88].to_vec();
+                packet.extend((BLOCK as f64).to_le_bytes());
+                packet.extend(RATE.to_le_bytes());
+                packet.extend_from_slice(&self.bytes[88 + BLOCK * 2..]);
+                self.next()?;
+                packet.extend_from_slice(&self.bytes);
+                self.bytes = packet;
+            }
+            5 => self.next()?,
+            _ => return Err("invalid command".into()),
+        }
+        Ok(())
+    }
+    fn next(&mut self) -> Result<()> {
+        let d = self.screen.as_mut().ok_or("no acquisition")?;
+        if d.pos + 2008 > d.codes.len() {
+            d.pos = 0
+        }
+        let words = scope_words(&d.codes[d.pos..d.pos + 2000], 1, 0.2, &self.tap);
+        let scan = if d.state.frames == 0 {
+            Scan::Warm(12)
+        } else {
+            Scan::Frame
         };
-        *slot = Some(Transfer {
-            panel: Tft { surface },
-            state,
-            words: vec![0; width * height],
-            parameters: [0.; 22],
-        });
-        true
-    })
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn address(index: u32) -> usize {
-    TRANSFER.with_borrow(|slot| {
-        let Some(t) = slot else { return 0 };
-        let s = &t.state;
-        match index {
-            0 => t.parameters.as_ptr() as usize,
-            1 => t.words.as_ptr() as usize,
-            2 => s.voltage.as_ptr() as usize,
-            3 => s.transmission.as_ptr() as usize,
-            4 => s.row_pc.as_ptr() as usize,
-            5 => s.drive.as_ptr() as usize,
-            6 => s.pixels().rgba.as_ptr() as usize,
-            _ => 0,
-        }
-    })
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn advance(mode: u32) -> bool {
-    TRANSFER.with_borrow_mut(|slot| {
-        let Some(t) = slot else { return false };
-        let p = &mut t.parameters;
         let settings = PanelSettings {
-            hz: p[0],
-            pf: p[1],
-            leak_tohm: p[2],
-            response_ms: p[3],
-            duty: p[4],
-            vdd: p[5],
-            on_kohm: p[6],
-            lamp_v: p[7],
-            lamp: Backlight {
-                current: p[8],
-                vf: p[9],
-                slope: p[10],
-                knee: p[11],
+            vdd: d.vdd,
+            lamp_v: d.vdd,
+            ..Default::default()
+        };
+        SCOPE.advance(
+            &mut d.state,
+            PanelDrive {
+                words: &words,
+                settings,
+                scan,
             },
-        };
-        let s = &mut t.state;
-        s.frames = p[12] as u32;
-        s.line = p[13] as usize;
-        s.phase = p[14];
-        s.hold = p[16];
-        let scan = match mode {
-            0 => Scan::Warm(p[15] as u32),
-            1 => Scan::Frame,
-            2 => Scan::Elapsed(p[15]),
-            _ => return false,
-        };
-        if t.panel
-            .advance(
-                s,
-                PanelDrive {
-                    words: &t.words,
-                    settings,
-                    scan,
-                },
-            )
-            .is_err()
-        {
-            return false;
-        }
-        p[12] = s.frames as f64;
-        p[13] = s.line as f64;
-        p[14] = s.phase;
-        p[16] = s.hold;
-        p[17] = s.light.amps;
-        p[18] = s.light.volts;
-        p[19] = s.light.relative;
-        p[20] = s.mean_ua;
-        true
-    })
+        )?;
+        self.bytes.clone_from(&d.state.rgba);
+        d.pos += 1650;
+        Ok(())
+    }
 }
 
 thread_local! {
@@ -121,4 +241,3 @@ pub extern "C" fn overview(aspect: f64, supply_x: f64) -> *const f64 {
         a.as_ptr()
     })
 }
-mod transformer;

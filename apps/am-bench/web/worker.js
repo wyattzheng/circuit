@@ -1,0 +1,12 @@
+import { exchange } from './transport.js'
+let api
+onmessage = ({ data: { module, configuration, method } }) => {
+  try {
+    if (module) api = new WebAssembly.Instance(module).exports
+    if (configuration) exchange(api, 1, configuration)
+    const bytes = exchange(api, method === 'sound' ? 3 : 2).slice()
+    postMessage({ method, bytes }, [bytes.buffer])
+  } catch (error) {
+    postMessage({ method, error: error.message })
+  }
+}

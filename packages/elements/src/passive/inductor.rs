@@ -36,8 +36,11 @@ impl Element for Winding {
             return Err(format!("invalid winding loss {id}"));
         }
         let i = crate::branch(id, pins, s);
-        s.a(&i, &i, -self.ohms);
-        s.e(&i, &i, -self.coil.0);
+        if self.ohms > 0. {
+            s.thermal(id, &[(i.clone(), 1.)], self.ohms);
+        }
+        s.a(&i, &i, self.ohms);
+        s.e(&i, &i, self.coil.0);
         Ok(())
     }
     fn features(&self) -> Vec<&dyn Any> {

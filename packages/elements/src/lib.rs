@@ -20,7 +20,7 @@ fn branch(id: &str, p: &[Var], s: &mut dyn Stamp) -> Var {
     let i = Var::Current(id.into());
     for (pin, sign) in p.iter().zip([1., -1.]) {
         s.a(pin, &i, sign);
-        s.a(&i, pin, sign);
+        s.a(&i, pin, -sign);
     }
     i
 }
@@ -31,3 +31,5 @@ pub use interconnect::{Pin, Socket};
 pub mod instruments;
 pub use passive::ParasiticCapacitor;
 pub mod radio;
+pub use interconnect::Lead;
+pub use interconnect::{Drive, TerminalGroup};

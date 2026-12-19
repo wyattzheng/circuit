@@ -6,7 +6,7 @@ mod linear;
 mod transient;
 
 pub use ac::Response;
-use assemble::System;
+pub use assemble::{OperatingPoint, System};
 use circuit_core::{Circuit, Expanded, Result, Var};
 use linear::Factor;
 pub use transient::Window;
@@ -35,7 +35,11 @@ impl Solver {
         let system = System::assemble(&circuit)?;
         let rhs = system.bias.clone();
         let mut state = rhs.clone();
-        Factor::new(system.a.clone(), state.len())?.apply(&mut state);
+        if system.ports.state.is_empty() {
+            Factor::new(system.a.clone(), state.len())?.apply(&mut state);
+        } else {
+            state.clone_from(&system.ports.state);
+        }
         finite(&state)?;
         Ok(Self {
             circuit,
@@ -45,6 +49,12 @@ impl Solver {
             steps: 0,
             dt: None,
         })
+    }
+    pub fn equations(&self) -> &System {
+        &self.system
+    }
+    pub fn state(&self) -> &[f64] {
+        &self.state
     }
     pub fn circuit(&self) -> &Expanded {
         &self.circuit
@@ -59,3 +69,43 @@ impl Solver {
         Ok(self.value(&Var::voltage(positive))? - self.value(&Var::voltage(negative))?)
     }
 }
+fn ensure(ok: bool, message: &str) -> Result<()> {
+    if ok { Ok(()) } else { Err(message.to_owned()) }
+}
+fn checked(v: Vec<f64>) -> Result<Vec<f64>> {
+    ensure(v.iter().all(|x| x.is_finite()), "数值解非有限")?;
+    Ok(v)
+}
+#[inline]
+fn axpy(a: &mut [f64], b: &[f64], k: f64) {
+    debug_assert_eq!(a.len(), b.len());
+    for (x, y) in a.iter_mut().zip(b) {
+        *x += k * y
+    }
+}
+#[inline]
+fn dot(a: &[f64], b: &[f64]) -> f64 {
+    a.iter().zip(b).fold(0., |s, (x, y)| s + x * y)
+}
+mod ports;
+pub use ports::Ports;
+mod system;
+mod wide;
+pub use linear::{Factor as Lu, cholesky};
+pub use system::transient as integrate;
+impl Solver {
+    pub fn harmonic(&self, hz: f64, excitation: &[f64], adjoint: bool) -> Result<Vec<f64>> {
+        linear::harmonic(
+            &self.system.a,
+            &self.system.e,
+            excitation,
+            self.state.len() as u32,
+            hz,
+            adjoint,
+        )
+    }
+}
+mod stream;
+pub use stream::{Stream, mul};
+mod modes;
+pub use modes::Feedback;

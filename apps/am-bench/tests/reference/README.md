@@ -1,13 +1,15 @@
-# 旧版数值基线
+# 数值对照
 
-源目录为 ~/Downloads/AM-Bench，采集于 2026-12-19。以下均为旧模型的计算结果，尚未用实物校准。当前 Rust 分压器不包含这些整机模型。JSONL 每行一个实验。
+这些 JSONL 于 2026-12-19 从交接工程采集，每行一个实验。数据反映当时的仿真结果。与它们一致只表示指定工况下的数值行为得以保留。程序运行和 HTML 构建均不读取本目录。
 
-| 文件 | 内容和复核入口 |
-|---|---|
-| after.jsonl | results/field-induction/compare.mjs 的 20 个输入及全矩阵和激励摘要 |
-| gain.jsonl | results/contacts/verify.mjs 的 15 个插拔实验。固定各板的 CV，频率 990 kHz，valid 为假时不能解释成稳态增益 |
-| trace.jsonl | results/device-ports/compare.mjs 的 4 个连续窗口。包括内部状态、采集码和声压摘要 |
-| probes.jsonl | 每行 spec 传入 src/engine/compile.mjs 的 compile。n 为未知数个数，cv 单位 pF，gain 取 response(c,990000)，rows 记录按 m.nodes 索引的 m.x（V）和 m.A、m.E 的对角项。超外差增益含变频 |
-| waveforms.jsonl | 分别以 {i:0} 和 {i:5} 构造 Capture。各调用两次 run({},memory)，第二次续用第一次的 memory。每路先对 JSON.stringify 的结果做 SHA-256 与 trace 比对，再按小端 Float32 从索引 0、25000、49992 各保留 8 个电压值。t 为旧版 stamp，单位秒 |
+在仓库根目录执行 `npm run regression`。具体断言见 [regression.rs](../regression.rs)。
 
-旧版信号噪声按 src/engine/signals.mjs 的 9001 + seq × 1000003 初始化，再逐字符用源名称混合。采用各行 spec 及旧版默认节目和环境。序号 i 为 0 至 2 时依次为两级直放、再生、超外差，3 至 5 为三级。接触模型采用 0.4 mm 容差，1 mm 后开始接通，4 mm 充分接触，5 mm 止挡。数据只包含数值片段及摘要，完整节目和可执行文件留在旧目录。
+| 文件 | 对照范围 |
+| --- | --- |
+| after.jsonl | 20 个整机配置，核对调谐、增益和可用的互感数量。包含独立供电和其他摆位 |
+| gain.jsonl | 15 个固定调谐的插拔工况，核对 990 kHz 增益及极点稳定性。失稳时增益仅是线性化结果 |
+| probes.jsonl | 7 组节点检查，覆盖默认、拔线、反馈反接和中周接法，核对节点数、工作点和 A、E 对角项 |
+| waveforms.jsonl | 两级直放和三级超外差各两个连续窗口。每个窗口核对探头、BNC 与电源轨从索引 0、25000、49992 开始的三段电压，每段 8 点，绝对容差 1 μV |
+| trace.jsonl | 采集时保存的状态与统计摘要，供追溯使用。回归不以整块摘要相同为通过条件 |
+
+接触容差为 0.4 mm，插入超过 1 mm 开始导通，4 mm 充分接触。噪声按窗口编号和源名称确定种子。接线输入来自 [fixtures](../../fixtures) 和 [测试专用布局](../layouts)。

@@ -1,79 +1,168 @@
-// Standalone acceptance. Copy only the deliverable, disable the network and
-// require a fresh circuit solve, live ADC windows, two surfaces and row charge.
-import puppeteer from 'puppeteer'
+// Verify both the native cold-start records and new WASM solves, using only the HTML file.
+import puppeteer from 'puppeteer-core'
 import assert from 'node:assert/strict'
-import {mkdtempSync,copyFileSync,rmSync} from 'node:fs'
-import {tmpdir} from 'node:os'
-import {join} from 'node:path'
-import {pathToFileURL} from 'node:url'
-
-const dir=mkdtempSync(join(tmpdir(),'circuit-offline-'))
-let b
-try{
-  const file=join(dir,'工作台.html')
-  copyFileSync('dist/am-bench.html',file)
-  b=await puppeteer.launch({headless:true,executablePath:process.env.CHROME||'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-      args:['--mute-audio','--disable-background-networking','--enable-unsafe-swiftshader']})
-  const page=await b.newPage(),errors=[]
-  const url=pathToFileURL(file).href
+import { mkdtempSync, copyFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+const dir = mkdtempSync(join(tmpdir(), 'circuit-offline-'))
+let browser
+try {
+  const file = join(dir, '工作台.html')
+  copyFileSync('dist/am-bench.html', file)
+  browser = await puppeteer.launch({
+    headless: true,
+    executablePath: process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    args: ['--mute-audio', '--disable-background-networking', '--enable-unsafe-swiftshader'],
+  })
+  const page = await browser.newPage(),
+    errors = []
+  const url = pathToFileURL(file).href
+  page.on('pageerror', (e) => {
+    console.error(e)
+    errors.push(e.message)
+  })
+  page.on('request', (req) => {
+    const s = req.url()
+    if (s !== url && !/^(blob|data):/.test(s)) errors.push(s)
+  })
   await page.setOfflineMode(true)
-  await page.setViewport({width:1280,height:800})
-  page.on('pageerror',e=>{console.error(e);errors.push(e.message)})
-  page.on('request',r=>{if(r.url()!==url&&!/^(blob|data):/.test(r.url()))errors.push(r.url())})
-  await page.goto(url,{waitUntil:'domcontentloaded',timeout:60000})
-  const wait=fn=>page.waitForFunction(fn,{timeout:210000})
-  await wait(()=>typeof panel==='object' && panel && powerFrame && transport?.n>=2)
-  const inspect=()=>page.evaluate(()=>{
-    const snapshot=(f,id)=>{
-      const bytes=document.getElementById(id).getContext('2d').getImageData(0,0,f.w,f.h).data
-      return {size:[f.w,f.h],pixels:f.rgb.length,match:bytes.every((x,j)=>x===f.rgb[j]),
-        frames:f.frames,lit:f.light,charge:f.meanUA,volts:f.voltage.length}
-    }
-    return {i,id:get(i).kernel.id,cv:get(i).cv,scope:snapshot(panel,'scopePlot'),supply:snapshot(powerFrame,'powerPixels'),
-      scans:transport.n,steps:heldRecord?.seq,pipeline:[...new Set(get(i).scope.pipeline.map(p=>p.op))],rod:get(i).space.rodUH,
-      strips:get(i).space.electrostatic.strips,ready:!!(canSolve&&browserSolver.hash)}
-  })
-  const before=await inspect()
-  console.log('Initial',before)
-  assert.equal(before.ready,true)
-  assert.deepEqual(before.scope.size,[320,240])
-  assert.deepEqual(before.supply.size,[160,80])
-  assert.equal(before.strips,126)
-  assert.ok(before.rod>0)
-  assert.ok(before.pipeline.includes('ADC') && before.pipeline.includes('TFTArray'))
-  assert.ok(before.scope.match && before.supply.match)
-  assert.ok(before.scope.charge>0 && before.supply.charge>0)
-  const stage=await page.$('#stage')
-  await page.screenshot({path:'dist/workbench.png'})
-  for(const [i,key] of [[3,'rod'],[5,'scope'],[7,'power'],[0,null]]){
-    await page.evaluate(index=>window.room.look(index,false),i)
-    await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))))
-    if(key)await stage.screenshot({path:'dist/'+key+'.png'})
+  await page.setViewport({ width: 1280, height: 800 })
+  await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 })
+  const wait = (fn) => page.waitForFunction(fn, { timeout: 360000 })
+  const read = () => page.evaluate(() => bench.snapshot)
+  const shot = async (name) => {
+    await new Promise((resolve) => setTimeout(resolve, 420))
+    await page.screenshot({ path: 'dist/' + name + '.png' })
   }
-  assert.equal((await inspect()).id,before.id)
-  await page.evaluate(()=>{
-    $('R1').value='5100'
-    $('R1').dispatchEvent(new Event('change'))
-    $('calculate').click()
+  await wait(() => window.bench?.snapshot.reading)
+  assert.equal(await page.$$eval('main,table,canvas', (els) => els.length), 1)
+  assert.equal(await page.$$eval('#dock button', (b) => b.length), 4)
+  for (const index of [0, 1, 2, 3, 4, 5, 0]) {
+    await page.evaluate((i) => bench.switchTo(i), index)
+    const s = await read()
+    assert.equal(s.reading.samples, 50000)
+    assert.equal(s.reading.rate, 200000000)
+    assert.equal(s.config.index, index)
+    assert.equal(s.hasAudio, true)
+    assert.equal(s.reading.volts, 6)
+    assert(s.reading.amps > 0)
+    assert(Math.abs(s.reading.cv - [55.27, 55.36, 53.89, 51.17, 54.75, 53.89][index]) < 0.001)
+  }
+  await shot('desktop')
+  await page.mouse.click(285, 207)
+  await wait(() => !document.getElementById('cvTuner').hidden)
+  const cv = () => page.$eval('#cvMark', (el) => parseFloat(el.value))
+  const start = await cv()
+  await page.click('#cvPlus')
+  assert((await cv()) > start)
+  await page.keyboard.press('Escape')
+  await page.evaluate(() => bench.look(0, false))
+  await page.mouse.click(1032, 236)
+  await wait(() => bench.snapshot.view === 5)
+  await page.evaluate(() => bench.look(5, false))
+  await page.mouse.click(650, 352)
+  await wait(() => !document.getElementById('quick').hidden)
+  assert.equal(await page.$eval('#quickInput select', (el) => el.value), '3')
+  await page.keyboard.press('Escape')
+  for (const [index, name] of [
+    [1, 'board'],
+    [3, 'rod'],
+    [7, 'power'],
+    [5, 'scope'],
+  ]) {
+    await page.evaluate((v) => bench.look(v, false), index)
+    await shot(name)
+  }
+  const frames = await page.evaluate(async () => {
+    const image = () => document.querySelector('#stage').toDataURL()
+    const first = image()
+    await new Promise((resolve) => setTimeout(resolve, 270))
+    return first !== image()
   })
-  await wait(()=>!busy&&values.R1===5100&&get(i)?.wb?.[scene+'all']&&heldRecord?.seq===0)
-  const after=await inspect()
-  assert.notEqual(before.id,after.id)
-  console.log('R1 changed',after.id)
-  await wait(()=>heldRecord?.seq>=1||transport?.error)
-  const updated=await inspect()
-  assert.ok(updated.steps>=1&&updated.scans>1&&updated.scope.match&&updated.supply.match)
-  console.log('Live',updated)
-  const check=await page.evaluate(()=>{
-    $('roomStop').click()
-    return {err:transport.error,samples:get(i).wb[scene+'all'].samplesN,live:transport.live}
+  assert(frames, 'scope display is static')
+  await page.evaluate(() => bench.look(0, false))
+  for (const [width, height, name] of [
+    [393, 852, 'portrait'],
+    [320, 568, 'small'],
+    [852, 393, 'landscape'],
+    [768, 1024, 'tablet'],
+    [1280, 800, 'workbench'],
+  ]) {
+    await page.setViewport({ width, height, hasTouch: true, isMobile: true })
+    await shot(name)
+    const rect = await page.$eval('#dock', (b) => b.getBoundingClientRect().toJSON())
+    assert(rect.x >= 0 && rect.right <= width && rect.bottom <= height)
+    assert(Math.abs(rect.x + rect.width / 2 - width / 2) < 1)
+    await page.tap('#types button:nth-child(2)')
+    await wait(() => bench.snapshot.config.index === 1)
+    await page.tap('#types button:nth-child(3)')
+    await wait(() => bench.snapshot.config.index === 2)
+    await page.tap('#types button:first-child')
+    await wait(() => bench.snapshot.config.index === 0)
+  }
+  await page.tap('#audioSwitch')
+  await wait(() => bench.snapshot.playing)
+  await page.tap('#audioSwitch')
+  await wait(() => !bench.snapshot.playing)
+  const good = async () => {
+    await wait(
+      () => bench.snapshot.reading?.seq >= 2 || document.querySelector('#alert').textContent.includes('失败'),
+    )
+    const state = await read()
+    assert(state.reading, await page.$eval('#alert', (a) => a.textContent))
+    return state
+  }
+  await page.evaluate(() => bench.editPart('R1'))
+  await page.$eval('#quickInput input', (x) => (x.value = '5100'))
+  await page.tap('#install')
+  const r = await good()
+  assert.equal(r.config.changes.R1, 5100)
+  assert(Math.abs(r.reading.vc1 - 4.35737953) < 1e-5)
+  console.log('R1', r.reading)
+  await page.evaluate(() => bench.look(5, false))
+  await wait(() => bench.snapshot.reading?.seq >= 3)
+  await page.evaluate(() => bench.look(0, false))
+  assert.equal((await read()).hasAudio, false)
+  await page.tap('#audioSwitch')
+  await wait(() => bench.snapshot.playing || document.querySelector('#alert').textContent.includes('失败'))
+  assert((await read()).playing, await page.$eval('#alert', (el) => el.textContent))
+  await page.tap('#audioSwitch')
+  console.log('Live capture and new headphone audio passed')
+  await page.evaluate(() => {
+    bench.switchTo(0)
+    bench.setOpen(true)
   })
-  assert.equal(check.samples,50000)
-  assert.ok(!check.err&&check.live)
-  assert.deepEqual(errors,[])
-  console.log('Offline OK')
-}finally{
-  await b?.close()
-  b?.process()?.stderr?.unref()
-  rmSync(dir,{recursive:true,force:true})
+  const unplugged = await good()
+  assert(unplugged.config.open && unplugged.reading.gain < 100)
+  await page.evaluate(() => bench.setOpen(false))
+  assert((await read()).reading.gain > 44000)
+  await page.evaluate(() => {
+    bench.switchTo(5)
+    bench.editPart('IFQ')
+  })
+  await page.select('#quickInput select', '1')
+  await page.tap('#install')
+  assert(Math.abs((await good()).reading.gain - 18359.52648) < 0.05)
+  await page.evaluate(() => {
+    bench.switchTo(0)
+    bench.selectTap(2)
+  })
+  assert.equal((await good()).tap, 'Q2.C')
+  await page.evaluate(() => {
+    bench.switchTo(4)
+    bench.setOpen(true)
+  })
+  await wait(
+    () => document.querySelector('#alert').textContent.includes('不稳定极点') || bench.snapshot.reading,
+  )
+  assert.equal((await read()).reading, null)
+  assert.equal((await read()).hasAudio, false)
+  await page.evaluate(() => bench.setOpen(false))
+  assert((await read()).reading)
+  assert.deepEqual(errors, [])
+  console.log('Passed offline UI, audio, scope, 6 circuits, 5 viewports and 4 fresh WASM solves')
+} finally {
+  await browser?.close()
+  rmSync(dir, { recursive: true, force: true })
 }

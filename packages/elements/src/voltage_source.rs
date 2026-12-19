@@ -8,7 +8,7 @@ impl Element for VoltageSource {
     }
     fn stamp(&self, id: &str, p: &[Var], s: &mut dyn Stamp) -> Result<()> {
         let i = super::branch(id, p, s);
-        s.drive(&i, id, 1., self.0);
+        s.drive(&i, id, -1., self.0);
         Ok(())
     }
 }

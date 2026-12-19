@@ -1,2 +1,12 @@
 mod if_transformer;
 pub use if_transformer::{IF_HZ, IF_PORTS, IfTransformer};
+mod mixer;
+pub use mixer::Mixer;
+mod s9018;
+pub use s9018::S9018;
+mod two_ap10;
+pub use two_ap10::TwoAp10;
+mod headphones;
+pub use headphones::Headphones;
+mod audio_stage;
+pub use audio_stage::AudioStage;

@@ -1,53 +1,64 @@
 # Circuit
 
-主程序在 [dist/am-bench.html](dist/am-bench.html)。构建后双击即可离线运行。打开后直接进入木桌全景。底部白色浮栏可以切换直放、再生、超外差，右侧扬声器控制循环试听。预设包含旧版求解记录，换件后由本地 Worker 重算。
+[打开中波收音机工作台](dist/am-bench.html) · [桌面预览](dist/desktop.png) · [手机竖屏](dist/portrait.png) · [示波器近景](dist/scope.png)
 
-- 在空白处拖动旋转，滚轮或双指缩放。轻点桌面或按 Esc 回全景。
-- 点示波器、磁棒、电源或面包板切入近景。点空气可变电容调谐，点有可调属性的器件换值。点按或拖动蓝线 50b 端可以拔插。
-- 常驻入口只保留以上三种方案及试听。旧长页已隐藏。旧控制器所需的输入、表格及仪表镜像仍在 HTML 内部，六种接法可通过测试接口切换。改线后宽带窗口按新参数重算，未生成对应音频时试听键不可用。
-- [桌面预览](dist/desktop.png) · [竖屏预览](dist/portrait.png) · [横屏预览](dist/landscape.png)
+构建后双击 `dist/am-bench.html`，直接进入 3D 木桌。只复制这一个文件也能离线使用。需要支持 WebGL 2、WASM SIMD、Worker 和 Web Audio 的浏览器。
 
-[分压器](dist/divider.html) 是验证新求解器的独立实验。它使用一块小板和理想 6 V 电源，仅用于检查 50b 插拔、元件换值、直流和上电瞬态。它的上电响应图直接展示模拟节点电压，未经过 AM 仪表链。
+## 操作
 
-## 已经接入的边界
-
-| 模块 | 责任 |
+| 在工作台上操作 | 结果 |
 | --- | --- |
-| [core](packages/core/src) | 定义 Element、Circuit、Interaction、Stamp、ClockedElement、Surface 和 DisplayState。按子电路作用域解析端点和位置，保留交互生成来源 |
-| [solver](packages/solver/src) | 接受根电路，装配线性方程。串行主元 LU、直流、单位相量交流、定步长梯形积分。求解成功后提交整个窗口 |
-| [elements](packages/elements/src) | R、L、C、绕组损耗、互感、寄生电容、四端口中周、电压源、针尖、簧片、接触规则、时钟驱动 TFT、背光和存储单元。绑定相同 net 名表示理想连接，物理接触两侧必须是不同节点 |
-| [view](packages/view) | 网格和相机使用几何属性。AM 全景由 Rust 根据物体包围盒、画幅和底栏安全区计算，竖屏调整相机，不改工作台布局。两个应用复用同一木纹着色器。显示面只接收尺寸和 RGBA，3D 纹理及放大视图共用这一帧 |
-| [AM 应用](apps/am-bench) | 830 孔板的孔位、166 × 55 mm 外形、Φ10 × 200 mm 磁棒及 63∶14 匝、两块屏幕的尺寸和过渡适配层 |
-| [分压器应用](apps/divider) | 使用上述新电气库。按修订号提交一次从零上电的实验。画面读取已接受的快照，相机独立于求解时钟 |
+| 点底部的直放、再生或超外差 | 切到该方案的两级默认接法。再次点击可以恢复默认值 |
+| 拖动空白处，滚轮或双指缩放 | 转动或缩放视角。轻点空白处、按 Esc 或 Home 回到全景 |
+| 点面包板、电源或示波器，再点一次 | 在近景中切换两级和三级、DP100 和干电池，或选择 10× 探头的测点 |
+| 点空气可变电容 | 拖动调谐，或按加减键微调，再点应用。点对准可恢复 990 kHz 自动调谐 |
+| 点可编辑的电阻、电容或 S9018 | 使用弹窗中的单位换值。电阻色环按两位有效数字显示 |
+| 点按或上下拖动蓝线的 50b 端 | 拔出或插回。若当前接线存在不稳定的线性化极点，会提示检查接线 |
+| 点再生反馈线圈或超外差中周 | 切换反馈极性或中周接法。仅谐振时使用另一套输出接线 |
+| 点扬声器 | 循环试听当前接法的耳机输出。换件后第一次试听需要等待计算 |
 
-## 完整 AM 工作台的迁移范围
+## 工程边界
 
-[中周](packages/elements/src/radio/if_transformer.rs) 是四端口子电路，包含三段带损耗绕组、三组互感、调谐电容和两只寄生电容。互感端口明确绑定到同一作用域的支路电流。Rust/WASM 输出展开后的连接与参数，过渡适配器把它们交给原整机求解器。次级耦合或仅谐振由接收机外部接线决定。原生测试以 446、455、464 kHz、三种型号和两种负载核对旧模型。
+| 目录 | 职责 |
+| --- | --- |
+| [core](packages/core/src) | Rust 定义 `Element`、`Circuit`、`Interaction`、`Stamp`、`PortLaw`、`ClockedElement` 和显示接口。子电路可以封装成元件，端点在子电路内部解析 |
+| [elements](packages/elements/src) | 电阻、电容、线圈、引线、接触、S9018、2AP10、中周、混频、耳机、开关电源桥、ADC 和液晶面板。器件拥有自己的物理方程 |
+| [solver](packages/solver/src) | 接收根电路，展开并装配矩阵。计算直流工作点、交流响应、极点和瞬态。牛顿迭代只调用端口方程，不依赖元件库和应用 |
+| [view](packages/view) | Rust 计算视角范围。浏览器侧提供木纹材质和显示面绑定。显示面只消费 RGBA 像素 |
+| [am-bench](apps/am-bench/src) | 组装电路、处理接触与场耦合、准备调制和噪声激励，协调接收机、仪表、音频和数据发布 |
+| [web](apps/am-bench/web) | Three.js 网格、灯光、相机、命中检测、交互、音频输出和 WASM 传输。计算与显示使用同一份 WASM 的两个实例，只有一个串行求解 Worker |
+| [divider](apps/divider) | 独立的分压器实验，用小电路检查端口、子电路、接触和瞬态。AM 工作台没有依赖这个应用 |
 
-原来的其他接收机模型、静电与磁场、非线性求解、ADC、触发、采集存储、光栅化、DP100 供电与计量、耳机和 Three.js 场景仍由 AM-Bench 的 JS 和原 Rust/WASM 配合。新线性求解器尚未接管整机。旧布局和视图仍有固定几何常量，当前场景适配器逐项接入新属性。修改磁棒匝数等物理参数时仍需同步核对旧电气定义。
+增加新元件时，在元件库实现 `Element`，通过 `stamp` 声明端点的方程。非线性行为由 `PortLaw` 提供，带独立时钟的部件可以实现 `ClockedElement`。跨器件的作用由电路注册的 `Interaction` 展开成带来源记录的元件。见 [自定义非线性元件测试](packages/solver/tests/ports.rs) 和 [四端口中周](packages/elements/src/radio/if_transformer.rs)。
 
-示波器的 320 × 240 TFT 和 DP100 的 160 × 80 IPS 都经过 [Rust 面板模型](packages/elements/src/instruments/tft.rs)，求解与显示回放两个 Worker 均绑定该模型。输入包含 RGB565、时钟、供电和上次状态。每块屏幕独立保存像素电压、透光率、行锁存和扫描相位。行电荷回到原行驱动器，背光采用 LED 和恒流负载的近似模型。View 不从射频采样点自行画波形。旧预设的初始采集和液晶检查点可直接恢复，后续扫描继续更新。模型尚未经过实物标定。
+## 计算与显示
 
-## 构建和核对
+- 每次装配使用[本地接线和物理输入](apps/am-bench/fixtures/README.md)。磁棒为 Φ10 × 200 mm，初次级 63∶14 匝。830 孔面包板外形为 166 × 55 mm。导体几何参与静电计算，回路互感使用所选布局的几何积分表。工作台支持预定义的布局与测点组合，暂不支持任意拖动导体后重建磁场或按新地点重算地面传播。
+- [采集](apps/am-bench/src/capture.rs) 按 200 MS/s 计算，每块 50,000 点，覆盖 250 μs。接入探头会改变负载。ADC 采样、回踢、行驱动和供电一起参与计算。首块先试算负载，后续块使用上一块的负载更新。示波器为 320 × 240，电源为 160 × 80。
+- 浏览器以可观察的速度回扫已解出的 ADC 记录，Rust 继续计算光栅与液晶透光率。停留在示波器近景时，Worker 串行续算下一块。采集速度慢于实时时钟。电源画面随采集结果更新。
+- [试听](apps/am-bench/src/audio.rs) 使用同一接法和器件方程，独立按 8.192 MHz 计算长时程响应。电源开关在这条路径使用谐波模型。耳机模型输出声压，降采样至 16 kHz。默认片段长 4.096 秒，换件后按需计算 2.048 秒。播放时每段按峰值归一化，听起来的响度不能作为真实耳机音量的依据。
+- 六套默认接法的首块与试听由本仓库的原生 Rust 在构建时计算。文件保存在 `target/am-records`，按源码、接线、依赖、节目和输出内容校验后打入 HTML。换件、换测点或拔线会撤销上一次计算，清空过期画面，再由浏览器中的 Rust/WASM 求解。
+- 数值回归检查迁移一致性。器件批次、室内场强、走线及仪器参数尚未经过实物校准。仿真可用于比较接法，不能据此断言实物一定能收到目标台。
 
-Rust 工具链与 WASM 目标见 [rust-toolchain.toml](rust-toolchain.toml)。完整 AM 打包还依赖 Node、本机原工程、其 space/node_modules 内的 esbuild 和 three、原始模型与 outputs/Bench.html 内嵌的求解资源和记录。默认从 ~/Downloads/AM-Bench 只读加载。可将 AM_BENCH_SOURCE 指向相同版本的参考工程。构建时会核对原数值内核的源码指纹。浏览器测试还需 Puppeteer 和 Chrome，可通过 CHROME 指定浏览器路径。发布物中已内嵌运行依赖，打开 HTML 时无需原工程或服务器。
+## 构建与验证
+
+使用 rustup 安装 [固定的 Rust 工具链](rust-toolchain.toml) 和 wasm32 目标。JavaScript 依赖由本目录的 `package-lock.json` 锁定。首次安装需要获得依赖，安装后构建和打开程序均可离线完成。第一次生成全部开机记录会花几分钟，单独修改浏览器界面可复用校验通过的记录。
 
 ```sh
-cargo test --workspace --locked
+npm ci
 ./build.sh
-node apps/am-bench/tests/panel.mjs
-node apps/am-bench/tests/offline.mjs
-node apps/am-bench/tests/receivers.mjs
-node apps/am-bench/tests/if-browser.mjs
-node apps/am-bench/tests/viewport.mjs
-./apps/divider/build.sh
-node apps/divider/tests/offline.mjs
+cargo fmt --all --check
+npm test
+npm run regression
+npm run browser
 ```
 
-- 面板测试对比旧 JS 和 Rust/WASM 的预热、续帧、分段行扫描、弱供电和背光关闭。三种尺寸的测试向量均得到相同 RGBA。行电荷按绝对误差检查。
-- 离线验收将单个 HTML 复制到临时目录，禁网启动，读取两块屏幕，切换视角，把 R1 改为 5.1 kΩ，验证新的电路版本及连续 50,000 点窗口。截图保存在 dist/。
-- 接收机验收核对六种接法的预设标识及 CV，随后实际拔出并插回两级直放的 50b，检查悬空端和重算结果。
-- 整机中周测试强制浏览器 Worker 重新计算两级、三级超外差的两种输出接法，比较各中周初级和检波输入的电压。触控测试使用 Chrome 模拟五种尺寸，检查浮栏、方案切换、试听状态、调谐弹层和截图。真实手机上的 WebGL 性能及本地文件打开方式仍需验证。
-- [旧版参考数据](apps/am-bench/tests/reference/README.md) 是迁移对照。完整射频链的 20 组数值仍需随后续迁移逐项验证。下一步优先处理 S9018 和 2AP10 的非线性工作点、结电荷和噪声。
+浏览器验收默认使用 macOS 上的 Chrome，可以通过 `CHROME` 指定可执行文件。测试将 HTML 复制到临时目录，断网检查触屏布局、操作、屏幕变化、音频和换件后的新求解。截图保存到 `dist/`。触屏尺寸由浏览器模拟，尚未在手机真机验收。
 
-[原始迁移计划](PLAN.md) 保留设计背景。构建物、截图和节目素材不纳入 Git。
+```sh
+./apps/divider/build.sh
+node apps/divider/tests/offline.mjs
+cargo run --locked --release -p am-bench --example solve -- 0 1 2 3 4 5
+```
+
+[参考数值](apps/am-bench/tests/reference/README.md) 仅供测试，构建和运行均不读这些文件。[原始设计稿](PLAN.md) 保留当时的决策背景。工作区内的节目是本地仿真输入，未确认公开分发授权。构建产物和截图不提交到 Git。

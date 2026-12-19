@@ -18,6 +18,16 @@ pub trait Element: 'static {
         Ok(())
     }
     fn stamp(&self, id: &str, pins: &[Var], out: &mut dyn Stamp) -> Result<()>;
+    fn at_bias(
+        &self,
+        _id: &str,
+        _pins: &[Var],
+        _voltage: &[f64],
+        _current: &[f64],
+        _out: &mut dyn Stamp,
+    ) -> Result<()> {
+        Ok(())
+    }
     fn features(&self) -> Vec<&dyn Any> {
         Vec::new()
     }

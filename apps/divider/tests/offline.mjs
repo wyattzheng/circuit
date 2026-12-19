@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {pathToFileURL} from 'node:url'
-import puppeteer from 'puppeteer'
+import puppeteer from 'puppeteer-core'
 
 const browser=await puppeteer.launch({headless:true,executablePath:process.env.CHROME||'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   args:['--mute-audio','--disable-background-networking','--enable-unsafe-swiftshader']})

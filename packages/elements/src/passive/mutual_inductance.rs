@@ -35,9 +35,9 @@ impl Element for MutualInductance {
         Ok(())
     }
     fn stamp(&self, _: &str, p: &[Var], s: &mut dyn Stamp) -> Result<()> {
-        // Our current rows are V - R i - L di/dt = 0.
-        s.e(&p[0], &p[1], -self.0);
-        s.e(&p[1], &p[0], -self.0);
+        // Our current rows are -V + R i + L di/dt = 0.
+        s.e(&p[0], &p[1], self.0);
+        s.e(&p[1], &p[0], self.0);
         Ok(())
     }
 }
