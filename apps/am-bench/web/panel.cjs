@@ -1,7 +1,6 @@
 // Compatibility boundary for the existing five-pin TFTArray and row controller.
 // The caller owns each checkpoint. No display state is shared between instruments.
-const moduleBytes=Uint8Array.from(atob('__PANEL_WASM__'),ch=>ch.charCodeAt(0))
-const panelApi=new WebAssembly.Instance(new WebAssembly.Module(moduleBytes)).exports
+const panelApi=require('circuit:wasm')
 
 function exchange(w,h,words,options,previous,clock,interval){
   const p={hz:60,pf:.6,leak:1,response:12,light:1,vdd:4.99325,ron:450,frames:12,...options}

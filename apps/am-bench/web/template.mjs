@@ -31,7 +31,7 @@ export async function renderTemplate({root,read,worker,archive,instruments,three
   vars.CLIENT=connectionList.toString()+'\n'+TuningDial.toString()+'\n'+vars.CLIENT
   vars.GROUND_JS=vars.GROUND_JS.replace('__GROUNDDEFAULT__',()=>vars.GROUNDDEFAULT)
   vars.SCENE=vars.SCENE.replace('__MATPANEL__',()=>vars.MATPANEL)
-  return read('src/index.html').replace('</main>',()=>'</main>'+shell)
+  return read('src/index.html').replace('width=device-width,initial-scale=1','width=device-width,initial-scale=1,viewport-fit=cover').replace('</main>',()=>'</main>'+shell)
     .replace(/__([A-Z_]+)__/g,(_,key)=>{
       if(!Object.hasOwn(vars,key))throw Error('未提供模板参数 '+key)
       return vars[key]

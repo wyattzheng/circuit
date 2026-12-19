@@ -46,12 +46,11 @@ try{
   const stage=await page.$('#stage')
   await page.screenshot({path:'dist/workbench.png'})
   for(const [i,key] of [[3,'rod'],[5,'scope'],[7,'power'],[0,null]]){
-    await page.click('#views button:nth-child('+(i+1)+')')
+    await page.evaluate(index=>window.room.look(index,false),i)
     await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))))
     if(key)await stage.screenshot({path:'dist/'+key+'.png'})
   }
   assert.equal((await inspect()).id,before.id)
-  await page.click('#expandWorkbench')
   await page.evaluate(()=>{
     $('R1').value='5100'
     $('R1').dispatchEvent(new Event('change'))

@@ -23,8 +23,7 @@ try{
     console.log(snapshot)
     assert.deepEqual(snapshot,[idx,expected.id,expected.cv,true])
   }
-  await page.click('#expandWorkbench')
-  await page.click('#unplug')
+  await page.evaluate(()=>$('unplug').click())
   await page.waitForFunction(()=>!busy&&$('plugStatus').dataset.state==='open',{timeout:190000})
   const unplugged=await page.evaluate(()=>{
     const q=get(i),joint=q.space.contacts.find(c=>c.hole==='50b')
@@ -34,7 +33,7 @@ try{
   assert.equal(unplugged[0],false)
   assert.match(unplugged[1],/^open\./)
   assert.equal(unplugged[2],50000)
-  await page.click('#seatPlug')
+  await page.evaluate(()=>$('seatPlug').click())
   await page.waitForFunction(()=>!busy&&$('plugStatus').dataset.state==='closed',{timeout:60000})
   assert.equal(await page.evaluate(()=>get(i).kernel.id),refs[0].id)
   assert.deepEqual(errors,[])

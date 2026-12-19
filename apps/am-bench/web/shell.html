@@ -1,29 +1,128 @@
 <style>
-body.compact main{max-width:none;padding:12px 22px 10px}
-body.compact main>:not(header,nav,.room,#note),
-body.compact .room>:not(:first-child,#space,#roomRun),
-body.compact header .k,body.compact #export,body.compact #measureLink{display:none!important}
-body.compact .room{margin:8px 0 0;padding:8px}
-body.compact #space{height:calc(100dvh - 226px);min-height:350px}
-body.compact #heading{display:none}
-body.compact #views{margin:auto;justify-content:center}
-body.compact #roomRun{margin:6px 0}
-body.compact h1{font-size:21px}
-body.compact #note:empty{display:none}
-@media(max-width:760px){body.compact main{padding:8px}body.compact #space{height:calc(100dvh - 310px)}}
-</style>
-<script>
-{
-  const root=document.body, more=document.createElement('button')
-  more.id='expandWorkbench'
-  document.querySelector('main header .flex').append(more)
-  function compact(on){
-    root.classList.toggle('compact',on)
-    more.textContent=on?'参数与测量':'返回全景'
-    more.setAttribute('aria-expanded',String(!on))
-    window.dispatchEvent(new Event('resize'))
-  }
-  more.onclick=()=>compact(!root.classList.contains('compact'))
-  compact(true)
+:root{color-scheme:light;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif}
+html,body{position:fixed;inset:0;margin:0;padding:0;overflow:hidden;overscroll-behavior:none;background:#dbc09f}
+body>main,#space #labels,#space #key,#space #focus{display:none!important}
+body #space{position:fixed;inset:0;margin:0;width:100%;height:100%;min-height:0;max-height:none;overflow:hidden;background:transparent;border:0;border-radius:0;isolation:isolate}
+body #stage{display:block;border-radius:0;position:absolute;inset:0;width:100%;height:100%;outline:none;touch-action:none;cursor:grab}
+body #stage:active{cursor:grabbing}
+#dock,#space #quick,#space #cvTuner,#alert{
+ font:500 14px/1.25 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
+ border:1px solid #ffffffa8;color:#1d1d1f;background:rgba(255,255,255,.92);
+ -webkit-backdrop-filter:blur(22px) saturate(1.25);backdrop-filter:blur(22px) saturate(1.25);
+ box-shadow:0 1px 4px #3b29121a,0 9px 28px #51311321,0 22px 55px #36190314;
+ position:fixed;left:50%;transform:translateX(-50%);z-index:4;right:auto;top:auto;
 }
+#dock{
+ display:flex;align-items:center;justify-content:center;gap:6px;border-radius:28px;
+ bottom:calc(28px + env(safe-area-inset-bottom,0px));padding:6px 8px 6px 6px;
+ margin:0;white-space:nowrap;user-select:none;-webkit-user-select:none;flex-wrap:nowrap
+}
+#dock #types{display:flex;align-items:center;padding:0;gap:2px;border:none;background:none}
+#dock button,#space #quick button{
+ font:inherit;display:inline-flex;align-items:center;justify-content:center;gap:8px;
+ background:transparent;color:#28292c;border:0;margin:0;box-shadow:none;
+ border-radius:22px;padding:0 19px;height:44px;white-space:nowrap;transition:background .16s,scale .16s;
+ touch-action:manipulation;-webkit-tap-highlight-color:transparent;letter-spacing:.01em
+}
+#dock svg{display:block;width:19px;height:19px;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;fill:none}
+#dock button:focus-visible,#space #quick button:focus-visible{outline:3px solid #087fff;outline-offset:2px}
+#dock button:active,#space #quick button:active{scale:.96}
+@media(hover:hover){#dock button:hover,#space #quick button:hover{background:#18191d0d}}
+#dock #types button.on,#space #quick #install{background:#202123;color:#fff;box-shadow:0 1px 3px #0002}
+#dock #audioSwitch{width:44px;padding:0}
+#dock #audioSwitch svg{width:21px;height:21px}
+#dock #audioSwitch[aria-pressed=false] .live,#dock #audioSwitch[aria-pressed=true] .off{display:none}
+#dock #audioSwitch:disabled{opacity:.35}
+#dock .divide{height:21px;width:1px;background:#17181b23}
+#space #quick,#space #cvTuner,#alert{bottom:calc(100px + env(safe-area-inset-bottom,0px));border-radius:19px;width:min(295px,92vw);padding:16px;pointer-events:auto}
+#space #quick:not([hidden]){display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+#space #quick[hidden],#alert[hidden]{display:none!important}
+#space #part{width:100%;color:inherit;font-weight:600}
+#space #quickInput{flex:1;min-width:70px}
+#space #quickInput>*{font:inherit;font-size:16px;color:#191a1c;border-radius:10px;background:#eeeef0;
+ height:38px;width:100%;padding:0 9px;outline-offset:1px;border:none}
+
+#space #cvTuner[hidden]{display:none!important}
+#space #cvTuner{margin:0;width:min(345px,94vw);display:flex;flex-direction:column;gap:12px;align-items:stretch}
+#space #cvTuner :is(b,output,#cvMark){color:inherit}
+#space #cvTuner .cvReading{justify-content:space-between}
+#space #cvError,#space .cvTicks{color:#67686a}
+#space #cvTuner #cvHint{display:none}
+#space #cvTuner button{background:#edeef0;color:#171819;border:none;border-radius:12px;flex:auto;height:36px}
+#space #cvTuner #cvDial{accent-color:#232426}
+#space #cvTuner .cvRail button{flex:none}
+#space #quick #quickInput{margin:0}
+#space #quick button{height:38px;padding:0 12px}
+#alert{width:auto;max-width:90vw;text-align:center;padding:11px 18px;font-weight:400;line-height:1.4;font-size:13px}
+@media(max-width:560px){
+ #dock{bottom:calc(18px + env(safe-area-inset-bottom,0px));gap:3px;padding:5px;border-radius:27px}
+ #dock #types button{gap:5px;padding:0 clamp(10px,3.1vw,15px)}
+ #dock #types svg{width:17px;height:17px}
+ #dock #types{gap:1px}
+ #space #quick,#space #cvTuner,#alert{bottom:calc(85px + env(safe-area-inset-bottom,0px))}
+}
+@media(max-width:355px){#dock #types svg{display:none}}
+@media(max-height:480px){#dock{bottom:calc(8px + env(safe-area-inset-bottom,0px));padding:4px}#dock button{height:40px}}
+@media(prefers-reduced-motion:reduce){#dock button{transition:none}}
+</style>
+<nav id="dock" aria-label="收音机">
+  <span class="divide"></span>
+  <button id="audioSwitch" type="button" aria-label="试听" title="试听" aria-pressed="false" disabled>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3z"/>
+      <path class="off" d="m16.5 10 4 4m0-4-4 4"/><path class="live" d="M16 8.5a5.4 5.4 0 0 1 0 7M19 5.5a9 9 0 0 1 0 13"/></svg>
+  </button>
+</nav>
+<div id="alert" role="status" hidden></div>
+<script>
+;(()=>{
+ const id=k=>document.getElementById(k),dock=id('dock'),types=id('types')
+ // Isolate the legacy controls, which still supply command bindings during migration.
+ document.querySelector('main').hidden=true
+ document.body.insertBefore(id('space'),dock)
+ dock.prepend(types)
+ id('cvTuner').hidden=true
+ id('space').append(id('cvTuner'))
+ types.addEventListener('click',()=>{id('cvTuner').hidden=true;id('quick').hidden=true})
+ id('tags').checked=false
+ id('stage').setAttribute('aria-label','中波收音机三维实验台')
+ id('stage').setAttribute('tabindex','0')
+ types.setAttribute('role','group')
+ types.setAttribute('aria-label','接收方式')
+ const icons=[
+   'M2 12h4M6 4l13 8-13 8ZM19 12h3',
+   'M20 9a8 8 0 1 0-.4 7M20 4v5h-5M8 12h2l1.5-3 2 6 1.5-3h1',
+   'M2 7h2c6 0 9 10 15 10h3M2 17h2C10 17 13 7 19 7h3M19 4l3 3-3 3m0 4 3 3-3 3'
+ ]
+ for(const [i,btn] of [...types.children].entries()){
+   btn.insertAdjacentHTML('afterbegin','<svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+icons[i]+'"/></svg>')
+   const sync=()=>btn.setAttribute('aria-pressed',String(btn.classList.contains('on')))
+   new MutationObserver(sync).observe(btn,{attributes:true,attributeFilter:['class']})
+   sync()
+ }
+ const play=id('play'),audio=id('audioSwitch')
+ function updateAudio(){
+   const on=play.textContent.includes('暂停')
+   audio.setAttribute('aria-pressed',String(on))
+   audio.setAttribute('aria-label',audio.title=on?'暂停试听':'试听')
+   audio.disabled=play.disabled||document.querySelector('main').inert
+ }
+ new MutationObserver(updateAudio).observe(play,{childList:true,attributes:true})
+ new MutationObserver(updateAudio).observe(document.querySelector('main'),{attributes:true,attributeFilter:['inert']})
+ audio.onclick=()=>play.click()
+ let timer
+ const alert=id('alert')
+ function warn(msg){
+   alert.textContent=msg;alert.hidden=false
+   clearTimeout(timer);timer=setTimeout(()=>alert.hidden=true,4500)
+ }
+ new MutationObserver(()=>{
+   const note=id('note')
+   if(note.classList.contains('warn')&&/失败|未收敛|起振风险|检查元件|不能|无效/.test(note.textContent))warn(note.textContent)
+ }).observe(id('note'),{childList:true,attributes:true})
+ window.addEventListener('keydown',e=>{
+   if(e.key==='Escape'){id('quick').hidden=true;id('cvTuner').hidden=true;window.room?.look(0)}
+   if(e.target===id('stage')&&e.key==='Home')window.room?.look(0)
+ })
+ id('stage').addEventListener('pointerdown',()=>{id('quick').hidden=true;id('cvTuner').hidden=true;alert.hidden=true})
+})()
 </script>

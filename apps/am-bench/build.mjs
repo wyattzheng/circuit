@@ -14,7 +14,10 @@ const read=file=>readFileSync(resolve(root,file),'utf8')
 const esbuild=createRequire(resolve(root,'space/package.json'))('esbuild')
 const attrs=JSON.parse(readFileSync(0,'utf8'))
 const wasm=readFileSync(resolve(process.env.CARGO_TARGET_DIR||'target','wasm32-unknown-unknown/release/am_bench.wasm'))
-const lcd=readFileSync(new URL('web/panel.cjs',import.meta.url),'utf8').replace('__PANEL_WASM__',wasm.toString('base64'))
+const adapter=file=>readFileSync(new URL('web/'+file,import.meta.url),'utf8')
+const lcd=adapter('panel.cjs')
+const transformer=adapter('transformer.mjs')
+const abi=adapter('abi.cjs').replace('__CIRCUIT_WASM__',wasm.toString('base64'))
 
 // Retain recorded RF windows and resources without having to recompute all
 // sixteen presets on every change to the renderer. Rebundle both workers.
@@ -34,18 +37,24 @@ const assets=program.slice(0,boundary+2)
 const {fingerprint}=await import(pathToFileURL(resolve(root,'src/native-version.mjs')))
 if(JSON.parse(assets.slice(23,-2)).hash!==fingerprint())throw Error('参考求解器与源码版本不一致')
 
-const layout=sceneSource(read,attrs)
+const layout=sceneSource(read,attrs,wasm)
 const geometry=esbuild.buildSync({
   stdin:{contents:'import * as T from "three";\n'+layout.model+'\nmodule.exports=layoutOf',resolveDir:resolve(root,'space')},
   bundle:true,write:false,format:'cjs',minify:true,platform:'browser'
 }).outputFiles[0].text
 
 async function bundle(entry){
-  let used=false
+  let used=false,usedIF=false
   const result=await esbuild.build({
     absWorkingDir:root,bundle:true,write:false,platform:'browser',format:'iife',target:'es2022',
     minify:true,external:['fs'],...entry,
     plugins:[{name:'migration',setup(b){
+      b.onResolve({filter:/^circuit:wasm$/},()=>({path:'abi',namespace:'rust'}))
+      b.onLoad({filter:/.*/,namespace:'rust'},()=>({contents:abi,loader:'js'}))
+      b.onLoad({filter:/\/src\/engine\/if-transformer\.mjs$/},()=>{
+        usedIF=true
+        return {contents:transformer,loader:'js',resolveDir:resolve(root,'src/engine')}
+      })
       b.onResolve({filter:/^\.\/(binding|resources)\.mjs$/},args=>({path:resolve(root,'src/web',basename(args.path))}))
       b.onLoad({filter:/\/src\/lcd\.cjs$/},()=>{used=true;return {contents:lcd,loader:'js'}})
       b.onLoad({filter:/\/src\/geometry\.cjs$/},()=>({contents:geometry,loader:'js'}))
@@ -55,6 +64,7 @@ async function bundle(entry){
       }))
     }}]
   })
+  if(entry.entryPoints&&!usedIF)throw Error('中周未接入 Rust')
   if(!used)throw Error('仪器没有绑定 Rust 屏幕')
   return result.outputFiles[0].text
 }

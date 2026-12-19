@@ -107,3 +107,18 @@ pub extern "C" fn advance(mode: u32) -> bool {
         true
     })
 }
+
+thread_local! {
+    static FRAMING:RefCell<[f64;6]>=const{RefCell::new([0.;6])};
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn overview(aspect: f64, supply_x: f64) -> *const f64 {
+    let f = crate::framing::overview(aspect, supply_x);
+    FRAMING.with_borrow_mut(|a| {
+        *a = [
+            f.eye.0, f.eye.1, f.eye.2, f.target.0, f.target.1, f.target.2,
+        ];
+        a.as_ptr()
+    })
+}
+mod transformer;

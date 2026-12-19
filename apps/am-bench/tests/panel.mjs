@@ -7,9 +7,10 @@ import assert from 'node:assert/strict'
 const root=process.env.AM_BENCH_SOURCE||resolve(homedir(),'Downloads/AM-Bench')
 const old=createRequire(import.meta.url)(resolve(root,'src/lcd.cjs'))
 const binary=readFileSync(resolve(process.env.CARGO_TARGET_DIR||'target','wasm32-unknown-unknown/release/am_bench.wasm'))
-const source=readFileSync(new URL('../web/panel.cjs',import.meta.url),'utf8').replace('__PANEL_WASM__',binary.toString('base64'))
+const source=readFileSync(new URL('../web/panel.cjs',import.meta.url),'utf8')
 const migrated={}
-Function('module',source)(migrated)
+const api=new WebAssembly.Instance(new WebAssembly.Module(binary)).exports
+Function('module','require',source)(migrated,id=>{assert.equal(id,'circuit:wasm');return api})
 const rust=migrated.exports
 
 const errors={}

@@ -12,6 +12,9 @@ trap 'rm -f "$tmp"' EXIT
   printf "\n<script>\n'use strict'\nconst binary='"
   base64 < "$wasm" | tr -d '\r\n'
   printf "'\n"
+  echo 'const woodShader=`'
+  cat packages/view/web/wood.glsl
+  echo '`'
   cat packages/view/web/renderer.js "$web/app.js"
   printf '\n</script>\n</body>\n</html>\n'
 } > "$tmp"
