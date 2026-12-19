@@ -36,3 +36,13 @@ version = "0.1.0"
 dependencies = [
  "circuit-core",
 ]
+
+[[package]]
+name = "divider"
+version = "0.1.0"
+dependencies = [
+ "circuit-core",
+ "circuit-elements",
+ "circuit-solver",
+ "circuit-view",
+]

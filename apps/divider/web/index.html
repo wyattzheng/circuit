@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Circuit · RC 分压实验</title>
+<style>
+*{box-sizing:border-box}
+:root{font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;color:#25221e;font-size:14px}
+body{margin:0;background:#e3c5a2;overflow:hidden;user-select:none}
+button,select{font:inherit;color:inherit;cursor:pointer;border:0}
+button:focus-visible,select:focus-visible{outline:3px solid #1a78ed;outline-offset:3px}
+button:active{scale:.97}
+button,header,.hint,aside{touch-action:manipulation}
+#bench{position:fixed;inset:0;width:100%;height:100%;cursor:grab;touch-action:none}
+#bench:active{cursor:grabbing}
+header,nav,header>div,.logo,.status,footer,.buttons,.channel,.control{display:flex;align-items:center}
+header{position:fixed;inset:24px 28px auto;justify-content:space-between;pointer-events:none}
+header>div{gap:12px} .logo{width:36px;height:36px;background:#232b2c;color:#f8f9f5;border-radius:11px;justify-content:center}
+h1{font-weight:700;letter-spacing:-.8px;font-size:25px;margin:0}
+.title{padding-left:14px;border-left:1px solid #43321d57;font-size:15px;font-weight:550}
+nav{pointer-events:auto;gap:6px}
+nav button,.tag,aside{box-shadow:0 2px 5px #412a161a,0 6px 20px #412a1614;background:#fffcf5f5}
+nav button{display:flex;align-items:center;justify-content:center;height:38px;padding:0 12px;border-radius:10px;gap:7px;font-size:13px;font-weight:500}
+nav button:hover,.tag:hover{background:white}
+.icon{width:17px;height:17px;stroke:currentColor;stroke-width:1.8;fill:none;stroke-linecap:round;stroke-linejoin:round}
+footer{position:fixed;bottom:30px;left:50%;transform:translateX(-50%);background:#20272a;color:#f4f5f2;border-radius:21px;border:1px solid #46494a;padding:20px 24px;gap:26px;box-shadow:0 15px 36px #321b0b42,0 4px 7px #26150824;white-space:nowrap}
+.channel{gap:7px;letter-spacing:.4px;color:#c0c7c7;font-size:12px}
+.dot{width:7px;height:7px;border-radius:50%;background:#84e7bd}
+#out{font:500 39px/1.18 "SF Mono",Menlo,monospace;letter-spacing:-2px;color:#adf6ce}
+.unit{font-size:20px;color:#adf6ce}
+#current{font:12px Menlo,monospace;letter-spacing:0;color:#c4cccc}
+.measure{min-width:142px}
+.chart{border-inline:1px solid #ffffff25;padding-inline:24px}
+.chart .channel{justify-content:space-between;gap:18px}
+#plot{display:block;margin-top:7px;width:208px;height:62px}
+.control{align-items:stretch;flex-direction:column;gap:10px;min-width:125px}
+.status{justify-content:space-between;gap:10px;color:#f0f3f3;font-size:13px}
+.status span:last-child{font-size:12px;color:#adbaba}
+#toggle{background:#f5f5f0;padding:11px 15px;border-radius:10px;color:#202729;font-weight:600;letter-spacing:.5px}
+#toggle:hover{background:#fff}
+.tag{position:fixed;transform:translate(-50%,-50%);font:600 11px Menlo,monospace;padding:6px 9px;border-radius:7px;white-space:nowrap;touch-action:none}
+.tag:after{content:"";position:absolute;left:50%;width:1px;background:#5550459c;pointer-events:none;height:var(--lead);left:calc(50% + var(--tip));top:100%}
+.tag.below:after{top:auto;bottom:100%}
+#blue{color:white;background:#185ccf;cursor:ns-resize}
+#blue:after{background:#1953ab}
+aside{position:fixed;padding:17px;width:222px;border-radius:14px;z-index:3}
+aside label{font-size:13px;display:block;font-weight:600}
+aside select{margin-top:12px;width:100%;padding:8px 9px;background:#eae7de;border-radius:7px}
+#dismiss{position:absolute;right:10px;top:10px;background:none;color:#766d63;font-size:20px}
+.hint{position:fixed;text-align:center;bottom:170px;left:50%;transform:translateX(-50%);font-size:12px;letter-spacing:.3px;color:#48321f;white-space:nowrap}
+#message{position:fixed;left:50%;top:42%;transform:translate(-50%,-50%);background:#fffcf5;padding:15px 22px;border-radius:12px}
+[hidden]{display:none!important}
+@media(max-width:760px){
+ header{inset:16px 14px auto}header>div{gap:8px}h1{font-size:20px}.logo{width:30px;height:30px;border-radius:9px}.title{font-size:12px;padding-left:8px}
+ nav button{padding:0 10px;height:34px}nav span{display:none}
+ footer{bottom:14px;width:min(95%,540px);padding:16px;gap:12px;justify-content:space-between;flex-wrap:wrap;border-radius:17px}
+ .measure{min-width:110px}#out{font-size:34px}.chart{border:0;padding:0;flex:1;min-width:105px;max-width:210px}
+ #plot{width:100%;height:53px}.control{width:100%;flex-direction:row;justify-content:space-between;border-top:1px solid #ffffff25;padding-top:11px}
+ #toggle{padding:9px 18px}.hint{bottom:201px;font-size:11px}
+ .tag{font-size:10px;padding:5px 7px}
+}
+@media(max-height:580px){
+ header{inset:9px 14px auto}.hint{display:none}
+ footer{bottom:9px;padding:10px 15px;gap:18px;width:auto;flex-wrap:nowrap}
+ #out{font-size:27px}.measure{min-width:100px}
+ .control{width:auto;flex-direction:column;padding-top:0;border:0;gap:5px}.chart{display:none}
+}
+</style>
+</head>
+<body>
+<canvas id="bench" aria-label="可旋转的三维分压电路工作台"></canvas>
+<header>
+ <div><span class="logo"><svg width="25" height="25" viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 13h4l3-7 4 14 3-7h4"/><circle cx="4" cy="13" r="1.2"/><circle cx="22" cy="13" r="1.2"/></svg></span><h1>Circuit</h1><span class="title">RC 分压实验</span></div>
+ <nav>
+ <button id="home" title="恢复视角" aria-label="恢复视角"><svg class="icon" viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/><circle cx="12" cy="12" r="3"/></svg><span>恢复视角</span></button>
+ <button id="reset" title="复位" aria-label="复位"><svg class="icon" viewBox="0 0 24 24"><path d="M3 10a9 9 0 1 1 2 8M3 4v6h6"/></svg><span>复位</span></button>
+ </nav>
+</header>
+<div id="markers" hidden>
+ <button id="blue" class="tag" title="点击或上下拖动跳线">↕ 50b</button>
+ <button id="r1" class="tag">R1</button>
+ <button id="r2" class="tag below">R2</button>
+ <button id="cap" class="tag below">C1</button>
+</div>
+<aside hidden><button id="dismiss" aria-label="关闭">×</button><label for="value" id="part"></label><select id="value"></select></aside>
+<div class="hint">拖动桌面旋转 · 滚轮缩放 · 点元件换值 · 上下拖动蓝色端头</div>
+<footer hidden>
+ <div class="measure">
+  <div class="channel"><i class="dot"></i>分压输出 · 稳态</div>
+  <div aria-live="polite"><output id="out">—</output><span class="unit"> V</span></div>
+  <div id="current">—</div>
+ </div>
+ <div class="chart">
+  <div class="channel"><span>上电响应</span><span id="range"></span></div>
+  <canvas id="plot" width="624" height="186" aria-label="上电瞬态电压曲线，纵轴 0 至 6 V"></canvas>
+ </div>
+ <div class="control">
+  <div class="status"><span>蓝线 · 50b</span><span id="connection"></span></div>
+  <button id="toggle">拔出跳线</button>
+ </div>
+</footer>
+<div id="message" role="status">正在装配电路…</div>

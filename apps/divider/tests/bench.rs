@@ -1,4 +1,4 @@
-use am_bench::{Kernel, Settings};
+use divider::{Kernel, Settings};
 use circuit_core::Result;
 
 #[test]
