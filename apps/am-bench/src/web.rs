@@ -78,7 +78,7 @@ pub extern "C" fn request(command: u32) -> i32 {
 impl App {
     fn call(&mut self, command: u32) -> Result<()> {
         match command {
-            0 | 1 => {
+            0 | 1 | 8 => {
                 let data: Value = serde_json::from_slice(&self.bytes).map_err(|e| e.to_string())?;
                 let c = Configuration {
                     index: data["index"].as_u64().ok_or("unknown circuit")? as usize,
@@ -87,6 +87,7 @@ impl App {
                     open: data["open"] == true,
                     tank: data["tank"] == true,
                     flip: data["flip"] == true,
+                    jumper_mm: data["jumperMm"].as_f64(),
                     changes: serde_json::from_value(data["changes"].clone())
                         .map_err(|e| e.to_string())?,
                 };
@@ -99,6 +100,17 @@ impl App {
                     return Ok(());
                 }
                 let mut f = Fixture::load(&c)?;
+                // A geometry preview leaves the current acquisition and LCD intact.
+                if command == 8 {
+                    let wire = f.view["parts"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .find(|p| p["userData"]["key"] == "jumpHeight")
+                        .ok_or("missing jumper")?;
+                    self.bytes = serde_json::to_vec(&wire["args"][0]).map_err(|e| e.to_string())?;
+                    return Ok(());
+                }
                 self.screen = None;
                 self.tap = f.terminals["scope"]["labels"][f.tap]
                     .as_str()

@@ -28,7 +28,10 @@ export function look(index, animate = true) {
   const w = container.clientWidth,
     h = container.clientHeight
   if (!w || !h) return
-  const bottom = Math.min(h * 0.26, h - dock.getBoundingClientRect().top + 8)
+  const bottom =
+    index === 8
+      ? Math.min(h * 0.52, h - dock.getBoundingClientRect().top + 116)
+      : Math.min(h * 0.26, h - dock.getBoundingClientRect().top + 8)
   const aspect = w / (h - bottom)
   const half = Math.tan((13 * pi) / 180)
   const target = V(),
@@ -48,6 +51,7 @@ export function look(index, animate = true) {
       [[155, 38, -38], [0, 1, 0.025], 94, 77],
       [[-125, 28, -17], [-0.48, 0.75, 1], 99, 91],
       [ps.position.clone().add(V(0, 12, 0)), [0.08, 1, 0.45], 145, 85],
+      [[30, 14, -22], [0.04, 1, 0.34], 106, 120],
     ][index]
     target.copy(vec(center))
     eye
@@ -142,10 +146,6 @@ export function enableInput({ selectTap, setOpen, editPart, scopeKey, isOpen }) 
     }
     if (key === 'D1') {
       look(0)
-      return
-    }
-    if (key === 'jumpHeight') {
-      look(4)
       return
     }
     editPart(key)

@@ -1,6 +1,16 @@
-import { decode, moduleWasm, lens, present, refresh, inspect, selectDisplay, spectrum } from './runtime.js'
+import {
+  decode,
+  moduleWasm,
+  lens,
+  present,
+  refresh,
+  inspect,
+  previewJumper,
+  selectDisplay,
+  spectrum,
+} from './runtime.js'
 import { view, look, enableInput } from './navigation.js'
-import { $, showScope, showSupply, resetDisplays, mount, positionDial } from './scene.js'
+import { $, showScope, showSupply, resetDisplays, mount, positionDial, positionJumper } from './scene.js'
 function spanLabel(low, high) {
   if (low) return 'FFT · ' + (high + low) / 2000 + ' ± ' + (high - low) / 2000 + ' kHz'
   return 'FFT · 0–' + (high >= 1e6 ? high / 1e6 + ' MHz' : high / 1e3 + ' kHz')
@@ -40,6 +50,7 @@ const defaults = (index) => ({
   open: false,
   tank: false,
   flip: false,
+  jumperMm: null,
   tap: 3,
   changes: {},
 })
@@ -214,12 +225,14 @@ function change(next) {
     !next.tank &&
     !next.open &&
     !next.flip &&
+    next.jumperMm == null &&
     next.tap === 3 &&
     !Object.keys(next.changes).length
   config = next
   revision++
   reading = null
   pcm = null
+  preview = null
   attributes = data
   for (const [j, b] of [...$('types').children].entries()) {
     b.classList.toggle('on', j === i % 3)
@@ -241,9 +254,32 @@ function change(next) {
     solve()
   }
 }
+let preview = null
 function hideTools() {
+  if (preview) {
+    positionJumper(preview)
+    preview = null
+  }
   $('cvTuner').hidden = true
   $('quick').hidden = true
+}
+function setJumperDistance(mm) {
+  const wire = attributes.geometry.geometry.jumper
+  if (!wire) throw Error('请先把蓝线插回 50b')
+  if (mm !== null && (!Number.isFinite(mm) || mm < wire.min || mm > wire.max))
+    throw RangeError('跳线距离超出范围')
+  const jumperMm = mm === wire.home ? null : mm
+  if (jumperMm === config.jumperMm) return hideTools()
+  change({ ...config, jumperMm })
+}
+function switchTo(index) {
+  const next = defaults(index)
+  if (Math.floor(index / 3) === Math.floor(config.index / 3) && config.jumperMm != null) {
+    next.jumperMm = config.jumperMm
+    next.tap = config.tap
+    next.cells = config.cells
+  }
+  change(next)
 }
 function setOpen(open) {
   change({ ...config, open })
@@ -273,7 +309,43 @@ function editPart(key) {
     host.append(input)
     apply = () => install(input.value)
   }
-  if (key === 'supply')
+  if (key === 'jumpHeight') {
+    const wire = attributes.geometry.geometry.jumper
+    if (!wire) return notify('请先把蓝线插回 50b')
+    if (view !== 8) look(8)
+    const line = document.createElement('div')
+    line.id = 'jumper'
+    const slider = document.createElement('input')
+    slider.type = 'range'
+    slider.min = Math.ceil(wire.min * 10) / 10
+    slider.max = Math.floor(wire.max * 10) / 10
+    slider.step = 0.1
+    slider.setAttribute('aria-label', wire.id + ' 中点到磁棒轴线的距离，毫米')
+    const label = document.createElement('output')
+    $('part').replaceChildren(wire.id + ' 中点到磁棒轴线', label)
+    const reset = document.createElement('button')
+    reset.type = 'button'
+    reset.textContent = '复位'
+    line.append(slider, reset)
+    host.append(line)
+    let mm = config.jumperMm
+    const mark = () => {
+      const distance = mm ?? wire.home
+      slider.value = distance
+      label.value = (mm === config.jumperMm ? '' : '预览 · ') + distance.toFixed(2) + ' mm'
+      slider.setAttribute('aria-valuetext', label.value)
+    }
+    const move = (value) => {
+      mm = value
+      mark()
+      preview ??= attributes.geometry.parts.find((p) => p.userData.key === key).args[0]
+      positionJumper(previewJumper({ ...config, jumperMm: mm }))
+    }
+    mark()
+    slider.oninput = () => move(slider.valueAsNumber)
+    reset.onclick = () => move(null)
+    apply = () => setJumperDistance(mm)
+  } else if (key === 'supply')
     choices(
       '供电方式',
       [
@@ -375,6 +447,7 @@ stage.addEventListener('pointerdown', () => {
 })
 addEventListener('keydown', (e) => {
   if (!e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && !e.target.closest('input,select')) {
+    if (e.key.toLowerCase() === 'j') editPart('jumpHeight')
     if (e.key.toLowerCase() === 'f') scopeKey('fft')
     if (e.key.toLowerCase() === 's') scopeKey('span')
   }
@@ -384,7 +457,7 @@ addEventListener('keydown', (e) => {
     look(0)
   }
 })
-;[...$('types').children].forEach((b, i) => (b.onclick = () => change(defaults(i))))
+;[...$('types').children].forEach((b, i) => (b.onclick = () => switchTo(i + (config.index >= 3 ? 3 : 0))))
 enableInput({ selectTap, setOpen, editPart, scopeKey, isOpen: () => config.open })
 window.bench = Object.freeze({
   get snapshot() {
@@ -395,15 +468,15 @@ window.bench = Object.freeze({
       playing,
       revision,
       tap: attributes.tap,
+      jumper: attributes.geometry.geometry.jumper ?? null,
       scopeMode,
       spectrum: reading && scopeMode !== 'time' ? spectrum() : null,
       view,
       hasAudio: !!pcm,
     })
   },
-  switchTo(index) {
-    change(defaults(index))
-  },
+  switchTo,
+  setJumperDistance,
   setScopeMode,
   setValue,
   setOpen,

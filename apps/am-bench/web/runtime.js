@@ -5,6 +5,7 @@ export const lens = new WebAssembly.Instance(moduleWasm).exports
 export function inspect(config) {
   return JSON.parse(new TextDecoder().decode(exchange(lens, 0, config)))
 }
+export const previewJumper = (config) => JSON.parse(new TextDecoder().decode(exchange(lens, 8, config)))
 // The application transports the opaque capture. Rust owns sample interpretation.
 export function present(packet) {
   const bytes = exchange(lens, 4, packet)

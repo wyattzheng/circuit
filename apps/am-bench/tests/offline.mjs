@@ -153,6 +153,35 @@ try {
     assert(state.reading, await page.$eval('#alert', (a) => a.textContent))
     return state
   }
+  // Previewing a route must not replace the running solver or replay.
+  const original = await read()
+  await page.keyboard.press('j')
+  const preview = () =>
+    page.$eval('#jumper input', (el) => {
+      el.value = '90'
+      el.dispatchEvent(new Event('input'))
+    })
+  await preview()
+  assert.equal((await read()).revision, original.revision)
+  assert.equal((await read()).jumper.mm, original.jumper.home)
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('j')
+  await preview()
+  await page.tap('#install')
+  assert.equal((await read()).hasAudio, false)
+  const tilted = await good()
+  assert.equal(tilted.jumper.mm, 90)
+  assert(tilted.reading.gain < original.reading.gain * 0.8)
+  await page.tap('#types button:nth-child(2)')
+  assert.equal((await read()).jumper.mm, 90)
+  await page.keyboard.press('j')
+  await page.tap('#jumper button')
+  await page.tap('#install')
+  const home = await read()
+  assert.equal(home.jumper.mm, home.jumper.home)
+  assert(home.hasAudio)
+  await page.evaluate(() => bench.switchTo(0))
+  console.log('Jumper preview, fresh solve, receiver switch and reset passed')
   await page.evaluate(() => bench.editPart('R1'))
   await page.$eval('#quickInput input', (x) => (x.value = '5100'))
   await page.tap('#install')
@@ -209,7 +238,7 @@ try {
   await page.evaluate(() => bench.setOpen(false))
   assert((await read()).reading)
   assert.deepEqual(errors, [])
-  console.log('Passed offline UI, audio, scope, 6 circuits, 5 viewports and 4 fresh WASM solves')
+  console.log('Passed offline UI, audio, scope, 6 circuits, 5 viewports and 5 fresh WASM solves')
 } finally {
   await browser?.close()
   rmSync(dir, { recursive: true, force: true })

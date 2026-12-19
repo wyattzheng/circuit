@@ -405,6 +405,16 @@ function mount(data, isCells) {
   renderer.shadowMap.needsUpdate = true
   draw()
 }
+export function positionJumper(path) {
+  const wire = components.children.find((part) => part.userData.key === 'jumpHeight')
+  const { tubularSegments, radius, radialSegments } = wire.geometry.parameters
+  const curve = new T.CatmullRomCurve3(path.map(vec))
+  wire.geometry.dispose()
+  wire.geometry = new T.TubeGeometry(curve, tubularSegments, radius, radialSegments, false)
+  wire.userData.curve = curve
+  renderer.shadowMap.needsUpdate = true
+  draw()
+}
 function positionDial(cv) {
   rotor.rotation.x = hub.rotation.x = (pi * (365 - cv)) / 343
   renderer.shadowMap.needsUpdate = true

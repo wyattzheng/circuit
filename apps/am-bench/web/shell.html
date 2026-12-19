@@ -42,6 +42,11 @@ body #stage:active{cursor:grabbing}
 #space #quickInput>*{font:inherit;font-size:16px;color:#191a1c;border-radius:10px;background:#eeeef0;
  height:38px;width:100%;padding:0 9px;outline-offset:1px;border:none}
 
+#space #quick:has(#jumper){width:min(350px,94vw)}
+#space #quickInput #jumper{display:flex;align-items:center;gap:8px;padding:0;background:none}
+#jumper input{min-width:0;flex:1;margin:0;accent-color:#2464bb;cursor:ew-resize}
+#space #jumper button{background:#eeeef0}
+#space #quick:has(#jumper) #part{display:flex;justify-content:space-between;font-variant-numeric:tabular-nums}
 #space #cvTuner[hidden]{display:none!important}
 #space #cvTuner{margin:0;width:min(345px,94vw);display:flex;flex-direction:column;gap:12px;align-items:stretch}
 #space #cvTuner :is(b,output,#cvMark){color:inherit}
@@ -60,7 +65,7 @@ body #stage:active{cursor:grabbing}
  #space #quick,#space #cvTuner,#alert{bottom:calc(85px + env(safe-area-inset-bottom,0px))}
 }
 @media(max-width:355px){#dock #types svg{display:none}}
-@media(max-height:480px){#dock{bottom:calc(8px + env(safe-area-inset-bottom,0px));padding:4px}#dock button{height:40px}}
+@media(max-height:480px){#space #quick:has(#jumper){bottom:calc(68px + env(safe-area-inset-bottom,0px))}#dock{bottom:calc(8px + env(safe-area-inset-bottom,0px));padding:4px}#dock button{height:40px}}
 @media(prefers-reduced-motion:reduce){#dock button{transition:none}}
 </style>
 <nav id="dock" aria-label="收音机">

@@ -2,6 +2,9 @@ use circuit_core::{Point, Result};
 use circuit_elements::{Contact, Pin, Socket};
 use serde_json::{Value as Json, json};
 use std::collections::BTreeMap;
+mod jumper;
+mod paths;
+
 #[derive(Default)]
 pub struct Configuration {
     pub tap: Option<usize>,
@@ -10,6 +13,8 @@ pub struct Configuration {
     pub cells: bool,
     pub tank: bool,
     pub flip: bool,
+    /// Blue lead midpoint to ferrite rod axis, in mm, with both pins seated.
+    pub jumper_mm: Option<f64>,
     pub changes: BTreeMap<String, f64>,
 }
 pub struct Fixture {
@@ -189,6 +194,9 @@ impl Fixture {
             }
         }
         v.contacts()?;
+        if !c.open {
+            jumper::place(&mut v, c.jumper_mm)?;
+        }
         Ok(v)
     }
     pub fn contacts(&mut self) -> Result<()> {
