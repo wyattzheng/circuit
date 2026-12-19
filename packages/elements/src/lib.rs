@@ -24,3 +24,7 @@ fn branch(id: &str, p: &[Var], s: &mut dyn Stamp) -> Var {
     }
     i
 }
+mod interactions;
+mod interconnect;
+pub use interactions::Contact;
+pub use interconnect::{Pin, Socket};

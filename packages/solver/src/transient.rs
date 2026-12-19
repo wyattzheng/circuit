@@ -59,3 +59,14 @@ impl Solver {
         Ok(values)
     }
 }
+
+impl Solver {
+    /// Discharge all storage and start with the independent drives off.
+    /// The next step ramps each drive to its DC value plus the first sample.
+    pub fn start_from_rest(&mut self) {
+        self.state.fill(0.);
+        self.rhs.fill(0.);
+        self.steps = 0;
+        self.dt = None;
+    }
+}
