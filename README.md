@@ -14,6 +14,17 @@ Circuit（电路）──→ Solver（求解器）──→ View（视图）
 
 电路可以封装成元件。通过 [Element](packages/core/src/element.rs) 和 [Interaction](packages/core/src/interaction.rs) 接口，通常无需修改求解器就能添加元件和交互。未来也可以扩展成更通用的物理模拟器。
 
+## 目录
+
+| 目录 | 内容 |
+| --- | --- |
+| [packages/core](packages/core/src) | 元件、电路和交互接口 |
+| [packages/elements](packages/elements/src) | 电阻、电容、电感、引线、S9018 三极管、2AP10 检波管、中周、混频器、耳机、ADC 和液晶屏 |
+| [packages/solver](packages/solver/src) | 直流工作点、交流响应和非线性瞬态求解 |
+| [packages/view](packages/view) | 3D 视角、材质和屏幕显示 |
+| [apps/am-bench](apps/am-bench) | 电台、磁棒天线、直放／再生／超外差接收机、示波器和电源 |
+| [apps/divider](apps/divider) | 分压器示例，用来测试换件和插拔 |
+
 ## 运行
 
 执行 `npm ci && ./build.sh`，然后用浏览器打开 `dist/am-bench.html`。
