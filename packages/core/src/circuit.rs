@@ -1,4 +1,4 @@
-use crate::{Element, Instance, Interaction, Origin, Point, Result, Stamp, Var};
+use crate::{Element, Instance, Interaction, Origin, Point, PortKind, Result, Stamp, Var};
 use std::{
     collections::{BTreeMap, BTreeSet},
     rc::Rc,
@@ -72,7 +72,14 @@ impl Circuit {
     pub fn into_element<const N: usize>(self, ports: [&str; N]) -> Result<Assembly> {
         let mut seen = BTreeSet::new();
         for name in ports {
-            if !seen.insert(name) || !self.parts.iter().any(|p| p.nets.iter().any(|s| s == name)) {
+            if !seen.insert(name)
+                || !self.parts.iter().any(|p| {
+                    p.nets
+                        .iter()
+                        .enumerate()
+                        .any(|(i, s)| s == name && p.model.port_kind(i) == PortKind::Node)
+                })
+            {
                 return Err(format!("unknown or repeated port {name}"));
             }
         }
@@ -85,7 +92,11 @@ impl Circuit {
     pub fn expand(&self) -> Result<Expanded> {
         let mut parts = Vec::new();
         self.flatten("", Point::ZERO, &BTreeMap::new(), &mut parts)?;
-        Ok(Expanded { parts })
+        let expanded = Expanded { parts };
+        for instance in expanded.parts() {
+            instance.model.validate(instance, &expanded)?;
+        }
+        Ok(expanded)
     }
 
     fn flatten(
@@ -102,7 +113,11 @@ impl Circuit {
             let pins: Vec<_> = part
                 .nets
                 .iter()
-                .map(|net| {
+                .enumerate()
+                .map(|(index, net)| {
+                    if part.model.port_kind(index) == PortKind::Branch {
+                        return Var::Current(format!("{prefix}{net}"));
+                    }
                     aliases
                         .get(net.as_str())
                         .cloned()

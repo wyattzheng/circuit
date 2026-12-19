@@ -7,7 +7,7 @@ mod geometry;
 mod interaction;
 
 pub use circuit::{Assembly, Circuit, Expanded};
-pub use element::{Element, Instance};
+pub use element::{Element, Instance, PortKind};
 pub use equation::{Stamp, Var};
 pub use geometry::Point;
 pub use interaction::{Generated, Interaction, Origin};

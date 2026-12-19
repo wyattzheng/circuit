@@ -2,7 +2,7 @@
 mod passive;
 mod voltage_source;
 
-pub use passive::{Capacitor, Inductor, Resistor};
+pub use passive::{Capacitor, Inductor, MutualInductance, Resistor, Winding};
 pub use voltage_source::VoltageSource;
 
 use circuit_core::{Result, Stamp, Var};
@@ -29,3 +29,5 @@ mod interconnect;
 pub use interactions::Contact;
 pub use interconnect::{Pin, Socket};
 pub mod instruments;
+pub use passive::ParasiticCapacitor;
+pub mod radio;
