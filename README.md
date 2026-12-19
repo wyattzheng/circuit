@@ -1,10 +1,25 @@
 # Circuit
 
-[打开中波收音机工作台](dist/am-bench.html) · [桌面预览](dist/desktop.png) · [手机竖屏](dist/portrait.png) · [示波器近景](dist/scope.png)
+Circuit 是一个用 Rust 编写的电路求解系统。我用它搭了一个中波 AM 收音机工作台，模拟六个电台的节目调制、信号传播和磁棒天线接收。挪一根跳线，寄生电容和磁耦合就可能改变，连 455 kHz 的中频放大级也会受影响。我想在同样的弱台条件下比较直放、再生和超外差，找出各自的局限和关键元件，再挑出值得在实物上验证的接法。
 
-构建后双击 `dist/am-bench.html`，直接进入 3D 木桌。只复制这一个文件也能离线使用。需要支持 WebGL 2、WASM SIMD、Worker 和 Web Audio 的浏览器。
+![中波 AM 收音机仿真工作台，木桌上有磁棒天线、可变电容、面包板、电源和示波器](docs/images/am-bench.png)
+
+## 架构
+
+```text
+Circuit（电路）定义接线和空间布局
+├── Element      元件或子电路，提供端口和物理方程
+└── Interaction  电场耦合 → 寄生电容，磁场耦合 → 互感
+
+Circuit ──→ Solver（求解器）──→ 电路状态与仪表画面 ──┐
+   └─────────────────────────→ 几何属性与布局 ───────┴──→ View（3D 视图）
+```
+
+电路可以封装成元件，继续拼成更大的电路。添加元件只需实现 [Element](packages/core/src/element.rs)，添加交互则实现 [Interaction](packages/core/src/interaction.rs) 并在电路中注册。只要现有方程能描述这些行为，就不用改求解器。以后，这套系统也可能扩展成更通用的物理模拟器。
 
 ## 操作
+
+构建后双击 `dist/am-bench.html`，直接进入 3D 工作台。只复制这一个文件也能离线使用。浏览器需要支持 WebGL 2、WASM SIMD、Worker 和 Web Audio。
 
 | 在工作台上操作 | 结果 |
 | --- | --- |
@@ -29,7 +44,7 @@
 | [web](apps/am-bench/web) | Three.js 网格、灯光、相机、命中检测、交互、音频输出和 WASM 传输。计算与显示使用同一份 WASM 的两个实例，只有一个串行求解 Worker |
 | [divider](apps/divider) | 独立的分压器实验，用小电路检查端口、子电路、接触和瞬态。AM 工作台没有依赖这个应用 |
 
-增加新元件时，在元件库实现 `Element`，通过 `stamp` 声明端点的方程。非线性行为由 `PortLaw` 提供，带独立时钟的部件可以实现 `ClockedElement`。跨器件的作用由电路注册的 `Interaction` 展开成带来源记录的元件。见 [自定义非线性元件测试](packages/solver/tests/ports.rs) 和 [四端口中周](packages/elements/src/radio/if_transformer.rs)。
+元件通过 `stamp` 声明端点方程。非线性行为由 `PortLaw` 提供，带独立时钟的部件可以实现 `ClockedElement`。跨器件的作用由电路注册的 `Interaction` 展开成带来源记录的元件。见 [自定义非线性元件测试](packages/solver/tests/ports.rs) 和 [四端口中周](packages/elements/src/radio/if_transformer.rs)。
 
 ## 计算与显示
 
@@ -53,7 +68,7 @@ npm run regression
 npm run browser
 ```
 
-浏览器验收默认使用 macOS 上的 Chrome，可以通过 `CHROME` 指定可执行文件。测试将 HTML 复制到临时目录，断网检查触屏布局、操作、屏幕变化、音频和换件后的新求解。截图保存到 `dist/`。触屏尺寸由浏览器模拟，尚未在手机真机验收。
+浏览器验收默认使用 macOS 上的 Chrome，可以通过 `CHROME` 指定可执行文件。测试将 HTML 复制到临时目录，断网检查触屏布局、操作、屏幕变化、音频和换件后的新求解。桌面、竖屏和示波器近景截图分别保存为 `dist/desktop.png`、`dist/portrait.png` 和 `dist/scope.png`。触屏尺寸由浏览器模拟，尚未在手机真机验收。
 
 ```sh
 ./apps/divider/build.sh
@@ -61,4 +76,4 @@ node apps/divider/tests/offline.mjs
 cargo run --locked --release -p am-bench --example solve -- 0 1 2 3 4 5
 ```
 
-[参考数值](apps/am-bench/tests/reference/README.md) 仅供测试，构建和运行均不读这些文件。[原始设计稿](PLAN.md) 保留当时的决策背景。工作区内的节目是本地仿真输入，未确认公开分发授权。构建产物和截图不提交到 Git。
+[参考数值](apps/am-bench/tests/reference/README.md) 仅供测试，构建和运行均不读这些文件。[原始设计稿](PLAN.md) 保留当时的决策背景。工作区内的节目是本地仿真输入，未确认公开分发授权。README 使用的工作台截图保存在 `docs/images/`，构建产物和测试截图保存在 `dist/`，不提交到 Git。
