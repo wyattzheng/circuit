@@ -27,4 +27,4 @@ Circuit（电路）──→ Solver（求解器）──→ View（视图）
 
 ## 运行
 
-执行 `npm ci && ./build.sh`，然后用浏览器打开 `dist/am-bench.html`。
+执行 `npm ci && ./build.sh`，然后用浏览器打开 `dist/am-bench.html`。点示波器放大，按面板上的 **FFT**（F）切换时域和频谱，按 **SPAN**（S）切换频段。点频谱可读取该处的频率和电压。

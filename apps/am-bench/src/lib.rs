@@ -8,6 +8,7 @@ pub mod fixture;
 pub mod framing;
 pub mod hardware;
 mod instruments;
+pub use instruments::scope;
 pub mod receiver;
 mod signals;
 pub mod tuning;

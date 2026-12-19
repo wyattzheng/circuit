@@ -119,16 +119,13 @@ impl Capture {
             bnc,
             rail,
             RATE,
-            0.02,
+            BNC_DIV,
             8,
             self.seq as u32,
             self.record.as_ref().map(|r| &r.next),
         )?;
-        let mut displays = if trial {
-            Displays::new()?
-        } else {
-            self.displays.clone()
-        };
+        let mut displays = self.displays.clone();
+        displays.memory.push(self.seq + 1, &adc.codes);
 
         let power = &x[5 * BLOCK..self.bias.len() * BLOCK];
         let vdd = self.bias[2]
@@ -139,7 +136,6 @@ impl Capture {
             };
         displays.measure(
             &self.receiver.fixture,
-            &adc.codes,
             vdd,
             power,
             &self.bias[5..],

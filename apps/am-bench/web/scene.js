@@ -291,17 +291,17 @@ for (let x of [-40, 40]) for (let z of [-63, 63]) box(scope, [x, 20, z], [9, 33,
 box(scope, [0, 37, -38], [70, 2, 56], 0x111923, 1)
 const screen = tex(fixture.scope.width, fixture.scope.height),
   screenObj = decal(scope, [0, 38.12, -38], 66, 49.5, screen, true)
+own(screenObj, 'scope:screen')
 screenObj.material.map.magFilter = T.NearestFilter
 lettering(scope, [0, 37.2, -72], 51, 5, 'ZOYI    ZT-703S')
-for (let i = 0; i < 4; i++)
-  for (let j = 0; j < 2; j++)
-    box(
-      scope,
-      [i * 17 - 25.5, 38, j * 10 - 3],
-      [13, 3.8, 6.8],
-      i === 0 && j === 1 ? red : i === 3 && !j ? 0xf3bc44 : 0x637183,
-      1.3,
-    )
+for (const [i, label] of ['PROBE', 'TIME', 'SPAN', 'FFT'].entries()) {
+  const x = i * 17 - 25.5
+  const key = own(group(scope, [x, 38, -3]), 'scope:' + label.toLowerCase())
+  const gold = i === 3
+  box(key, [0, 0, 0], [13, 3.8, 6.8], gold ? 0xf3bc44 : 0x637183, 1.3)
+  lettering(key, [0, 1.94, 0], 10.4, 3.9, label, gold ? '#20262d' : '#ffffff', gold ? '#f3bc44' : '#637183')
+  box(scope, [x, 38, 7], [13, 3.8, 6.8], i === 0 ? red : 0x637183, 1.3)
+}
 cylinder(scope, [0, 37, 34], 21, 3, black)
 cylinder(scope, [0, 40, 34], 16, 5, 0x445065)
 let knob = box(scope, [0, 44, 34], [12, 7, 32], ink, 2)

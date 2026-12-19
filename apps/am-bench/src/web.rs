@@ -4,10 +4,14 @@ use crate::{
     capture::Capture,
     fixture::*,
     hardware::SCOPE,
+    scope::{SPANS, ScopeMemory, TIP_DIV, scope_band},
     signals::{BLOCK, RATE},
 };
 use circuit_core::{ClockedElement, Result};
-use circuit_elements::instruments::{PanelDrive, PanelSettings, PanelState, Scan, scope_words};
+use circuit_elements::instruments::{
+    PanelDrive, PanelSettings, PanelState, Scan, Spectrum, SpectrumView, scope_words,
+    spectrum_words,
+};
 use serde_json::{Value, json};
 use std::cell::RefCell;
 #[derive(Default)]
@@ -17,12 +21,26 @@ struct App {
     session: Option<Capture>,
     screen: Option<Replay>,
     tap: String,
+    fft: Option<SpectrumView>,
 }
 struct Replay {
-    codes: Vec<i16>,
+    memory: ScopeMemory,
+    spectrum: Option<Spectrum>,
+    words: Vec<u16>,
     vdd: f64,
     state: PanelState,
     pos: usize,
+}
+impl Replay {
+    fn tune(&mut self, fft: Option<SpectrumView>, tap: &str) -> Result<()> {
+        if let Some(view) = fft {
+            if self.spectrum.is_none() {
+                self.spectrum = Some(self.memory.spectrum()?);
+            }
+            self.words = spectrum_words(self.spectrum.as_ref().unwrap(), view, tap);
+        }
+        Ok(())
+    }
 }
 thread_local! {static APP:RefCell<App>=RefCell::new(App::default());}
 #[unsafe(no_mangle)]
@@ -81,6 +99,7 @@ impl App {
                     return Ok(());
                 }
                 let mut f = Fixture::load(&c)?;
+                self.screen = None;
                 self.tap = f.terminals["scope"]["labels"][f.tap]
                     .as_str()
                     .unwrap()
@@ -146,12 +165,14 @@ impl App {
                         }
                     }
                 }
-                self.bytes =
-                    serde_json::to_vec(&json!({"geometry":f.view,"values":values,"tap":self.tap}))
-                        .map_err(|e| e.to_string())?;
+                self.bytes = serde_json::to_vec(
+                    &json!({"geometry":f.view,"values":values,"tap":self.tap,"spans":SPANS}),
+                )
+                .map_err(|e| e.to_string())?;
             }
             2 => {
                 let c = self.session.as_mut().ok_or("uninitialized circuit")?;
+                c.displays.fft = self.fft;
                 c.advance()?;
                 self.bytes = c.packet()?
             }
@@ -169,22 +190,26 @@ impl App {
                     return Err("incomplete ADC record".into());
                 }
                 let vdd = f64::from_le_bytes(self.bytes[24..32].try_into().unwrap());
-                let codes = self.bytes[88..88 + BLOCK * 2]
+                let codes: Vec<_> = self.bytes[88..88 + BLOCK * 2]
                     .chunks_exact(2)
                     .map(|v| i16::from_le_bytes([v[0], v[1]]))
                     .collect();
-                let repeat = f64::from_le_bytes(self.bytes[16..24].try_into().unwrap()) > 1.;
-                let state = if repeat && self.screen.is_some() {
-                    self.screen.take().unwrap().state
-                } else {
-                    PanelState::new(SCOPE.surface)?
+                let seq = f64::from_le_bytes(self.bytes[16..24].try_into().unwrap()) as usize;
+                let (state, mut memory) = match self.screen.take() {
+                    Some(old) if seq > 1 => (old.state, old.memory),
+                    _ => (PanelState::new(SCOPE.surface)?, ScopeMemory::default()),
                 };
-                self.screen = Some(Replay {
+                memory.push(seq, &codes);
+                let mut replay = Replay {
                     vdd,
-                    codes,
+                    memory,
                     pos: 0,
                     state,
-                });
+                    spectrum: None,
+                    words: vec![],
+                };
+                replay.tune(self.fft, &self.tap)?;
+                self.screen = Some(replay);
                 let mut packet = self.bytes[..88].to_vec();
                 packet.extend((BLOCK as f64).to_le_bytes());
                 packet.extend(RATE.to_le_bytes());
@@ -194,16 +219,51 @@ impl App {
                 self.bytes = packet;
             }
             5 => self.next()?,
+            6 => {
+                let data: Value = serde_json::from_slice(&self.bytes).map_err(|e| e.to_string())?;
+                let mode = data["mode"].as_str().ok_or("missing scope mode")?;
+                let fft = scope_band(mode)?.map(|band| SpectrumView {
+                    band,
+                    cursor_x: data["cursor"].as_f64(),
+                });
+                if let Some(screen) = &mut self.screen {
+                    screen.tune(fft, &self.tap)?;
+                }
+                self.fft = fft;
+                self.bytes.clear();
+            }
+            7 => {
+                let data = match (
+                    self.fft,
+                    self.screen.as_ref().and_then(|d| d.spectrum.as_ref()),
+                ) {
+                    (Some(view), Some(s)) => {
+                        let band = view.band;
+                        let marker = view.marker(s);
+                        let peak = s.peak(band);
+                        json!({"binHz":s.bin_hz, "samples":(s.dbv.len()-1)*2,
+                            "startHz":band.start_hz,"endHz":band.end_hz,
+                            "peakHz":peak.map(|p|p.0),"peakDbv":peak.map(|p|p.1),
+                            "markerHz":marker.map(|p|p.0),"markerDbv":marker.map(|p|p.1),"clipped":s.clipped,"flat":s.flat})
+                    }
+                    _ => Value::Null,
+                };
+                self.bytes = data.to_string().into_bytes();
+            }
             _ => return Err("invalid command".into()),
         }
         Ok(())
     }
     fn next(&mut self) -> Result<()> {
         let d = self.screen.as_mut().ok_or("no acquisition")?;
-        if d.pos + 2008 > d.codes.len() {
-            d.pos = 0
+        if self.fft.is_none() {
+            let codes = d.memory.latest();
+            if d.pos + 2008 > codes.len() {
+                d.pos = 0
+            }
+            d.words = scope_words(&codes[d.pos..d.pos + 2000], 1, TIP_DIV, &self.tap);
+            d.pos += 1650;
         }
-        let words = scope_words(&d.codes[d.pos..d.pos + 2000], 1, 0.2, &self.tap);
         let scan = if d.state.frames == 0 {
             Scan::Warm(12)
         } else {
@@ -217,13 +277,12 @@ impl App {
         SCOPE.advance(
             &mut d.state,
             PanelDrive {
-                words: &words,
+                words: &d.words,
                 settings,
                 scan,
             },
         )?;
         self.bytes.clone_from(&d.state.rgba);
-        d.pos += 1650;
         Ok(())
     }
 }

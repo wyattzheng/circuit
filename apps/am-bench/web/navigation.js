@@ -99,7 +99,7 @@ function hit(e) {
   // A pointer event may precede the render scheduled by a camera move.
   camera.updateMatrixWorld()
   ray.setFromCamera(pointer, camera)
-  for (const { object } of ray.intersectObjects(
+  for (const { object, uv } of ray.intersectObjects(
     [components, capG, antenna, ps, cells, scope, probeG, board],
     true,
   )) {
@@ -109,13 +109,17 @@ function hit(e) {
       if (!o.visible) visible = false
       key = key || o.userData.key
     }
-    if (visible && key) return key
+    if (visible && key) return { key, u: uv?.x }
   }
 }
-export function enableInput({ selectTap, setOpen, editPart, isOpen }) {
-  function equip(key) {
+export function enableInput({ selectTap, setOpen, editPart, scopeKey, isOpen }) {
+  function equip(key, u) {
     if (!key) {
       look(0)
+      return
+    }
+    if (key.startsWith('scope:')) {
+      scopeKey(key.slice(6), u)
       return
     }
     if (key === 'cv') {
@@ -158,8 +162,8 @@ export function enableInput({ selectTap, setOpen, editPart, isOpen }) {
         plug = null
         return
       }
-      const key = hit(e)
-      down = { x: e.clientX, y: e.clientY, id: e.pointerId, key }
+      const { key, u } = hit(e) || {}
+      down = { x: e.clientX, y: e.clientY, id: e.pointerId, key, u }
       if (key !== 'plugDepth') return
       e.stopImmediatePropagation()
       stage.setPointerCapture(e.pointerId)
@@ -191,7 +195,7 @@ export function enableInput({ selectTap, setOpen, editPart, isOpen }) {
         if (!down || down.id !== e.pointerId) return
         if (plug) e.stopImmediatePropagation()
         if (type === 'pointerup' && !plug?.moved && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 5)
-          equip(down.key)
+          equip(down.key, down.u)
         down = null
         plug = null
       },

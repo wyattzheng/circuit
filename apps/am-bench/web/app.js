@@ -1,6 +1,37 @@
-import { decode, moduleWasm, lens, present, refresh, inspect } from './runtime.js'
+import { decode, moduleWasm, lens, present, refresh, inspect, selectDisplay, spectrum } from './runtime.js'
 import { view, look, enableInput } from './navigation.js'
 import { $, showScope, showSupply, resetDisplays, mount, positionDial } from './scene.js'
+function spanLabel(low, high) {
+  if (low) return 'FFT · ' + (high + low) / 2000 + ' ± ' + (high - low) / 2000 + ' kHz'
+  return 'FFT · 0–' + (high >= 1e6 ? high / 1e6 + ' MHz' : high / 1e3 + ' kHz')
+}
+let scopeMode = 'time',
+  cursor = null,
+  lastSpan = 'am'
+function setScopeMode(mode, x = null) {
+  selectDisplay({ mode, cursor: x })
+  cursor = x
+  scopeMode = mode
+  if (mode !== 'time') lastSpan = mode
+  if (reading) showScope(refresh())
+}
+function scopeKey(key, x) {
+  hideTools()
+  if (key === 'screen') {
+    if (view !== 5) look(5)
+    else if (scopeMode === 'time') editPart('scope')
+    else setScopeMode(scopeMode, x)
+    return
+  }
+  if (view !== 5) look(5)
+  if (key === 'span') {
+    const modes = attributes.spans.map(([name]) => name)
+    setScopeMode(modes[(modes.indexOf(scopeMode) + 1) % modes.length])
+  } else if (key === 'fft') {
+    setScopeMode(scopeMode === 'time' ? lastSpan : 'time')
+  } else if (key === 'time') setScopeMode('time')
+  else editPart('scope')
+}
 const stage = $('stage')
 const workerURL = URL.createObjectURL(new Blob([assets.worker], { type: 'text/javascript' }))
 const defaults = (index) => ({
@@ -156,7 +187,11 @@ function solve(method = 'capture') {
       if (reading.seq < 2) solve()
     }
   }
-  worker.postMessage({ method, ...(start ? { module: moduleWasm, configuration: config } : {}) })
+  worker.postMessage({
+    method,
+    display: { mode: scopeMode, cursor },
+    ...(start ? { module: moduleWasm, configuration: config } : {}),
+  })
 }
 function change(next) {
   let data
@@ -284,8 +319,18 @@ function editPart(key) {
       '探头位置 · 10×',
       labels.slice(0, config.index >= 3 ? 6 : 5).map((s, k) => [k, s]),
       config.tap,
-      (v) => selectTap(+v),
+      (v) => {
+        if (mode.value !== scopeMode) setScopeMode(mode.value)
+        if (+v !== config.tap) selectTap(+v)
+        else hideTools()
+      },
     )
+    const mode = document.createElement('select')
+    mode.setAttribute('aria-label', '示波器显示')
+    mode.add(new Option('时域', 'time'))
+    for (const [key, low, high] of attributes.spans) mode.add(new Option(spanLabel(low, high), key))
+    mode.value = scopeMode
+    host.append(mode)
   } else {
     const v = attributes.values[id]
     if (!v) return
@@ -329,6 +374,10 @@ stage.addEventListener('pointerdown', () => {
   if (reading) setDial(reading.cv)
 })
 addEventListener('keydown', (e) => {
+  if (!e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && !e.target.closest('input,select')) {
+    if (e.key.toLowerCase() === 'f') scopeKey('fft')
+    if (e.key.toLowerCase() === 's') scopeKey('span')
+  }
   if (e.key === 'Escape' || e.key === 'Home') {
     hideTools()
     if (reading) setDial(reading.cv)
@@ -336,7 +385,7 @@ addEventListener('keydown', (e) => {
   }
 })
 ;[...$('types').children].forEach((b, i) => (b.onclick = () => change(defaults(i))))
-enableInput({ selectTap, setOpen, editPart, isOpen: () => config.open })
+enableInput({ selectTap, setOpen, editPart, scopeKey, isOpen: () => config.open })
 window.bench = Object.freeze({
   get snapshot() {
     return structuredClone({
@@ -346,6 +395,8 @@ window.bench = Object.freeze({
       playing,
       revision,
       tap: attributes.tap,
+      scopeMode,
+      spectrum: reading && scopeMode !== 'time' ? spectrum() : null,
       view,
       hasAudio: !!pcm,
     })
@@ -353,6 +404,7 @@ window.bench = Object.freeze({
   switchTo(index) {
     change(defaults(index))
   },
+  setScopeMode,
   setValue,
   setOpen,
   selectTap,

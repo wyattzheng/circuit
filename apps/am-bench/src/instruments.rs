@@ -2,6 +2,8 @@ use crate::{fixture::*, hardware::*, signals::*};
 use circuit_core::{ClockedElement, Result};
 use circuit_elements::instruments::*;
 use serde_json::Value;
+pub mod scope;
+pub use scope::{BNC_DIV, ScopeMemory, TIP_DIV};
 
 pub fn converter(f: &Fixture) -> Result<Adc> {
     let part = |name: &str| {
@@ -106,6 +108,8 @@ fn panel(tft: &Value, lamp: &Value, vdd: f64) -> PanelSettings {
 #[derive(Clone)]
 pub struct Displays {
     pub scope: PanelState,
+    pub fft: Option<SpectrumView>,
+    pub memory: ScopeMemory,
     pub supply: PanelState,
     pub words: Vec<u16>,
     pub meter: [f64; 3],
@@ -115,6 +119,8 @@ impl Displays {
     pub fn new() -> Result<Self> {
         Ok(Self {
             scope: PanelState::new(SCOPE.surface)?,
+            fft: None,
+            memory: ScopeMemory::default(),
             supply: PanelState::new(SUPPLY.surface)?,
             words: vec![],
             meter: [0.; 3],
@@ -124,7 +130,6 @@ impl Displays {
     pub fn measure(
         &mut self,
         f: &Fixture,
-        codes: &[i16],
         rail: f64,
         power: &[f64],
         bias: &[f64],
@@ -134,44 +139,64 @@ impl Displays {
         self.vdd = rail;
         let settings = panel(f.get("TFT"), f.get("BL"), rail);
         let name = f.terminals["scope"]["labels"][f.tap].as_str().unwrap();
-        let mut t = 0.;
-        for k in (0..=codes.len() - 2008).step_by(1650) {
-            let words = scope_words(&codes[k..k + 2000], 1, 0.2, name);
-            if self.words.is_empty() {
+        let codes = self.memory.latest();
+        if let Some(view) = self.fft {
+            let words = spectrum_words(&self.memory.spectrum()?, view, name);
+            // Keep scanning the preceding frame while this record fills RAM.
+            let first = self.words.is_empty();
+            SCOPE.advance(
+                &mut self.scope,
+                PanelDrive {
+                    settings,
+                    words: if first { &words } else { &self.words },
+                    scan: if first {
+                        Scan::Warm(12)
+                    } else {
+                        Scan::Elapsed(BLOCK as f64 / RATE)
+                    },
+                },
+            )?;
+            self.words = words;
+        } else {
+            let mut t = 0.;
+            for k in (0..=codes.len() - 2008).step_by(1650) {
+                let words = scope_words(&codes[k..k + 2000], 1, TIP_DIV, name);
+                if self.words.is_empty() {
+                    SCOPE.advance(
+                        &mut self.scope,
+                        PanelDrive {
+                            settings,
+                            words: &words,
+                            scan: Scan::Warm(12),
+                        },
+                    )?;
+                    self.words = words.clone()
+                }
+                if trial {
+                    break;
+                }
+                let now = (k + 2007) as f64 / RATE;
                 SCOPE.advance(
                     &mut self.scope,
                     PanelDrive {
                         settings,
-                        words: &words,
-                        scan: Scan::Warm(12),
+                        words: &self.words,
+                        scan: Scan::Elapsed(now - t),
                     },
                 )?;
-                self.words = words.clone()
+                self.words = words;
+                t = now;
             }
-            if trial {
-                break;
+            if !trial {
+                SCOPE.advance(
+                    &mut self.scope,
+                    PanelDrive {
+                        settings,
+                        words: &self.words,
+                        scan: Scan::Elapsed(BLOCK as f64 / RATE - t),
+                    },
+                )?
             }
-            let now = (k + 2007) as f64 / RATE;
-            SCOPE.advance(
-                &mut self.scope,
-                PanelDrive {
-                    settings,
-                    words: &self.words,
-                    scan: Scan::Elapsed(now - t),
-                },
-            )?;
-            self.words = words;
-            t = now;
-        }
-        if !trial {
-            SCOPE.advance(
-                &mut self.scope,
-                PanelDrive {
-                    settings,
-                    words: &self.words,
-                    scan: Scan::Elapsed(BLOCK as f64 / RATE - t),
-                },
-            )?
         }
         if power.is_empty() {
             return Ok(());

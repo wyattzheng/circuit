@@ -22,3 +22,5 @@ export function present(packet) {
   }
 }
 export const refresh = () => exchange(lens, 5)
+export const selectDisplay = (display) => exchange(lens, 6, display)
+export const spectrum = () => JSON.parse(new TextDecoder().decode(exchange(lens, 7)))
