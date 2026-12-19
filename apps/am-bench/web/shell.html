@@ -1,0 +1,29 @@
+<style>
+body.compact main{max-width:none;padding:12px 22px 10px}
+body.compact main>:not(header,nav,.room,#note),
+body.compact .room>:not(:first-child,#space,#roomRun),
+body.compact header .k,body.compact #export,body.compact #measureLink{display:none!important}
+body.compact .room{margin:8px 0 0;padding:8px}
+body.compact #space{height:calc(100dvh - 226px);min-height:350px}
+body.compact #heading{display:none}
+body.compact #views{margin:auto;justify-content:center}
+body.compact #roomRun{margin:6px 0}
+body.compact h1{font-size:21px}
+body.compact #note:empty{display:none}
+@media(max-width:760px){body.compact main{padding:8px}body.compact #space{height:calc(100dvh - 310px)}}
+</style>
+<script>
+{
+  const root=document.body, more=document.createElement('button')
+  more.id='expandWorkbench'
+  document.querySelector('main header .flex').append(more)
+  function compact(on){
+    root.classList.toggle('compact',on)
+    more.textContent=on?'参数与测量':'返回全景'
+    more.setAttribute('aria-expanded',String(!on))
+    window.dispatchEvent(new Event('resize'))
+  }
+  more.onclick=()=>compact(!root.classList.contains('compact'))
+  compact(true)
+}
+</script>
