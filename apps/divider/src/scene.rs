@@ -1,6 +1,6 @@
 //! Bind physical instances to reusable rendering primitives. Nothing here stamps the circuit.
 use crate::{
-    Kernel,
+    Frame,
     bench::{BOARD, PITCH, hole},
 };
 use circuit_core::{Point as P, Result};
@@ -134,17 +134,12 @@ fn supply(m: &mut Mesh, p: P, volts: f64) {
 }
 
 /// Everything fixed stays in one GPU buffer for the life of this experiment.
-pub fn fixed(k: &Kernel) -> Result<Mesh> {
+pub fn fixed(frame: &Frame) -> Result<Mesh> {
     let mut m = Mesh::default();
-    let at = |id: &str| {
-        k.solver()
-            .and_then(|s| s.circuit().get(id))
-            .map(|p| p.at)
-            .ok_or("missing instance")
-    };
+    let at = |id: &str| frame.locations.get(id).copied().ok_or("missing instance");
     m.slab(P(0., -7.92, 0.), 1800., 1800., 0x01_d1ac81);
     breadboard(&mut m);
-    supply(&mut m, at("supply")?, k.frame().ok_or("no frame")?.supply);
+    supply(&mut m, at("supply")?, frame.supply);
     let bridge = |m: &mut Mesh, a: P, b: P, h: f64, r: f64, color: u32| {
         m.curve([a, a + Y * h, b + Y * h, b], r, color);
     };
@@ -198,15 +193,10 @@ pub struct Dynamic {
     pub anchors: [P; 4],
 }
 
-pub fn dynamic(k: &Kernel) -> Result<Dynamic> {
+pub fn dynamic(frame: &Frame) -> Result<Dynamic> {
     let mut m = Mesh::default();
-    let at = |id: &str| {
-        k.solver()
-            .and_then(|s| s.circuit().get(id))
-            .map(|p| p.at)
-            .ok_or("missing instance")
-    };
-    let settings = k.frame().ok_or("no frame")?.settings;
+    let at = |id: &str| frame.locations.get(id).copied().ok_or("missing instance");
+    let settings = frame.settings;
     let r1 = resistor(&mut m, at("R1")?, settings.r1);
     let r2 = resistor(&mut m, at("R2")?, settings.r2);
     let lead = at("C1")?;
@@ -248,10 +238,15 @@ mod tests {
     use super::*;
     #[test]
     fn geometry_has_finite_normals_and_tracks_the_exposed_tip() -> Result<()> {
-        let mut k = Kernel::default();
+        let mut k = crate::Kernel::default();
         k.apply(1, Default::default())?;
-        let a = dynamic(&k)?;
-        assert!(fixed(&k)?.vertices.iter().all(|x| x.is_finite()));
+        let a = dynamic(k.frame().unwrap())?;
+        assert!(
+            fixed(k.frame().unwrap())?
+                .vertices
+                .iter()
+                .all(|x| x.is_finite())
+        );
         assert!(a.mesh.vertices.iter().all(|x| x.is_finite()));
         k.apply(
             2,
@@ -260,7 +255,7 @@ mod tests {
                 ..Default::default()
             },
         )?;
-        let b = dynamic(&k)?;
+        let b = dynamic(k.frame().unwrap())?;
         assert_eq!(b.anchors[0] - a.anchors[0], Y * 10.);
         assert_eq!(&b.anchors[1..], &a.anchors[1..]);
         Ok(())

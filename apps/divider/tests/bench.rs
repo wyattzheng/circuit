@@ -1,5 +1,5 @@
-use divider::{Kernel, Settings};
 use circuit_core::Result;
+use divider::{Kernel, Settings};
 
 #[test]
 fn real_unplug_and_reinsert() -> Result<()> {

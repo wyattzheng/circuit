@@ -3,6 +3,7 @@ use circuit_core::{Circuit, Result, Var};
 use circuit_solver::{Solver, Window};
 
 pub struct Frame {
+    pub locations: std::collections::BTreeMap<String, circuit_core::Point>,
     pub revision: u32,
     pub settings: Settings,
     pub connected: bool,
@@ -63,6 +64,12 @@ impl Kernel {
             .chain(samples.into_iter().skip(19).step_by(20))
             .collect();
         let frame = Frame {
+            locations: solver
+                .circuit()
+                .parts()
+                .iter()
+                .map(|p| (p.id.clone(), p.at))
+                .collect(),
             revision,
             settings,
             connected,

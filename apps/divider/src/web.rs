@@ -23,13 +23,13 @@ thread_local! {
 
 impl Browser {
     fn update(&mut self, rev: u32, input: Settings) -> circuit_core::Result<()> {
-        self.kernel.apply(rev, input)?;
+        let f = self.kernel.apply(rev, input)?;
         if self.fixed.is_empty() {
-            self.fixed = scene::fixed(&self.kernel)?.vertices;
+            self.fixed = scene::fixed(f)?.vertices;
         }
-        let d = scene::dynamic(&self.kernel)?;
+        let d = scene::dynamic(f)?;
         self.moving = d.mesh.vertices;
-        let f = self.kernel.frame().ok_or("missing frame")?;
+
         self.data.clear();
         self.data.extend([
             f.revision as f64,
