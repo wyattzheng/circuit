@@ -28,3 +28,4 @@ mod interactions;
 mod interconnect;
 pub use interactions::Contact;
 pub use interconnect::{Pin, Socket};
+pub mod instruments;
