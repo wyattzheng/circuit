@@ -48,7 +48,14 @@ impl Receiver {
         }
 
         let fields = Fields::new(&mut f)?;
-        let build = |f: &Fixture| Solver::compile(&f.circuit(&fields)?);
+        Self::from_fields(f, tuning, &fields)
+    }
+    pub(crate) fn from_fields(
+        mut f: Fixture,
+        tuning: Option<f64>,
+        fields: &Fields,
+    ) -> Result<Self> {
+        let build = |f: &Fixture| Solver::compile(&f.circuit(fields)?);
         let mut s = build(&f)?;
         if f.terminals["power"]["bridge"].is_string() {
             let limit = num(f.get("DP.bridge"), "limit");
@@ -104,11 +111,10 @@ impl Receiver {
         let s = &self.solver;
         let d = &s.equations().drives;
         let input = &d["TX.990"];
-        let out = row(
-            s,
-            text(&f.terminals["detector"], "input"),
-            text(&f.terminals["detector"], "responseGround"),
-        );
+        let out = match f.terminals.get("detector") {
+            Some(d) => row(s, text(d, "input"), text(d, "responseGround")),
+            None => row(s, f.probe_node(), "guard"),
+        };
         let amp = |hz, source: &[f64], output: &[f64]| -> Result<f64> {
             let (a, b) = response(s, hz, source, output)?;
             Ok(a.hypot(b))

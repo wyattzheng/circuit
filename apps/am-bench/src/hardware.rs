@@ -3,6 +3,10 @@
 use circuit_core::Surface;
 use circuit_elements::instruments::Tft;
 
+// S9018 bench instrument origins, in the breadboard's millimetre frame.
+pub const BENCH_SCOPE: [f64; 3] = [-230., 0., 1.];
+pub const BENCH_SUPPLY: [f64; 3] = [157., 0., 16.];
+
 pub struct Board {
     pub width_mm: f64,
     pub depth_mm: f64,

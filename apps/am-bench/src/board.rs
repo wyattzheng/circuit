@@ -7,7 +7,7 @@ use circuit_elements::{
 };
 use serde_json::Value;
 use std::rc::Rc;
-fn component(part: &Value, count: usize, cj: f64) -> Result<Rc<dyn Element>> {
+fn component(part: &Value, count: usize, cj: Option<f64>) -> Result<Rc<dyn Element>> {
     let p = &part["params"];
     let n = |k| num(p, k);
     let ohm = n("ohm");
@@ -50,6 +50,25 @@ fn component(part: &Value, count: usize, cj: f64) -> Result<Rc<dyn Element>> {
                 .map(|r| (r[0].as_f64().unwrap(), r[1].as_f64().unwrap()))
                 .collect(),
         }),
+        "Flyback" => Rc::new(circuit_elements::instruments::Flyback {
+            switch: Lead {
+                coil: Inductor(0.),
+                ohm: n("switch_ohm"),
+                volt: 0.,
+                losses: vec![],
+            },
+            rectified_v: n("rectified_v"),
+            output_v: n("output_v"),
+            turns_ratio: n("turns_ratio"),
+            magnetizing_h: n("magnetizing_h"),
+            peak_a: n("peak_a"),
+            efficiency: n("efficiency"),
+            reservoir_f: n("reservoir_f"),
+            window_v: n("window_v"),
+            clock_hz: n("clock_hz"),
+            spread: n("spread"),
+            edge_s: n("edge_s"),
+        }),
         "SynchronousBridge" => Rc::new(circuit_elements::instruments::Bridge {
             package: Lead {
                 coil: Inductor(n("henry")),
@@ -73,9 +92,13 @@ fn component(part: &Value, count: usize, cj: f64) -> Result<Rc<dyn Element>> {
             hfe: n("hfe"),
             celsius: n("temp_C"),
         }),
+        "BenchDetector" => Rc::new(
+            crate::detector::with_load(false, crate::detector::LOAD.map(|(id, _)| n(id)))?
+                .into_element(crate::detector::PINS)?,
+        ),
         "TwoAP10" => Rc::new(TwoAp10 {
             saturation: n("saturation_A"),
-            junction_f: cj,
+            junction_f: cj.ok_or("missing diode junction")?,
             thermal: n("thermal_V"),
         }),
         "LogicRail" => Rc::new(LogicRail {
@@ -133,7 +156,11 @@ impl Fixture {
     pub fn circuit(&self, fields: &crate::fields::Fields) -> Result<Circuit> {
         let mut c = Circuit::new();
         let count = self.terminals["stages"].as_array().unwrap().len();
-        let cj = num(self.get("D1.Cj"), "farad");
+        let cj = self
+            .parts
+            .iter()
+            .find(|p| p["ref"] == "D1.Cj")
+            .map(|p| num(&p["params"], "farad"));
         for part in &self.parts {
             let pins = pins(part);
             let refs: Vec<_> = pins.iter().map(String::as_str).collect();

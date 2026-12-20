@@ -2,7 +2,12 @@ use circuit_core::{Point, Result};
 use circuit_elements::{Contact, Pin, Socket};
 use serde_json::{Value as Json, json};
 use std::collections::BTreeMap;
+mod adapter;
+mod bench;
+pub use bench::{BenchWiring, S9018Bench};
+mod bench_leads;
 mod jumper;
+mod measured;
 mod paths;
 
 #[derive(Default)]
@@ -15,8 +20,10 @@ pub struct Configuration {
     pub flip: bool,
     /// Blue lead midpoint to ferrite rod axis, in mm, with both pins seated.
     pub jumper_mm: Option<f64>,
+    pub wiring: Option<BenchWiring>,
     pub changes: BTreeMap<String, f64>,
 }
+#[derive(Clone)]
 pub struct Fixture {
     pub tap: usize,
     pub parts: Vec<Json>,
@@ -137,6 +144,9 @@ impl Fixture {
         for p in &mut v.parts {
             let key = text(p, "ref").to_string();
             if let Some(&x) = c.changes.get(&key) {
+                if key == "Lp" {
+                    continue;
+                }
                 if !(x > 0. && x.is_finite()) {
                     return Err(format!("invalid {key}"));
                 }
@@ -144,9 +154,21 @@ impl Fixture {
                     p["contacts"][0]["series"]["ohm"] = json!(x)
                 }
                 let field = match text(p, "type") {
-                    "VariableCapacitor" | "Capacitor" => "farad",
+                    "VariableCapacitor" | "Capacitor" | "ParasiticCapacitor" => "farad",
                     "LeadedResistor" | "Resistor" => "ohm",
                     "S9018" => "hfe",
+                    "Inductor" if key == "DP.ESL" => "henry",
+                    "InputBuffer" if key == "AFE" => "density_nv",
+                    "SynchronousBridge" if key == "DP.bridge" => "frequency",
+                    "Wire" if key == "DP.USB" && (5.0..=32.0).contains(&x) => "volt",
+                    "SwitchPatch" if key == "DP.Csw" && x <= 1. => {
+                        let old = num(&p["params"], "transmission");
+                        if old <= 0. {
+                            return Err("missing case shielding".into());
+                        }
+                        p["params"]["farad"] = json!(num(&p["params"], "farad") * x / old);
+                        "transmission"
+                    }
                     _ => return Err(format!("unsupported {key}")),
                 };
                 let loss = if field == "ohm" {
@@ -196,6 +218,18 @@ impl Fixture {
         v.contacts()?;
         if !c.open {
             jumper::place(&mut v, c.jumper_mm)?;
+        }
+        measured::apply(&mut v, c)?;
+        if let Some(wiring) = c.wiring {
+            S9018Bench::for_index(c.index)?.install(&mut v, c)?;
+            bench_leads::place(&mut v, wiring)?;
+            if !c.cells && c.changes.get("adapter") != Some(&0.) {
+                adapter::install(&mut v)?;
+            }
+            if !wiring.rf_test {
+                v.clip_to_frame()?;
+                crate::detector::install(&mut v, if c.index == 0 { "c2" } else { "c3" }, c);
+            }
         }
         Ok(v)
     }
@@ -275,6 +309,12 @@ impl Fixture {
             self.parts.push(json!({"ref":format!("Insulation.{}",text(s,"hole")),"type":"Resistor","pins":[node,other.1],"params":{"ohm":s["insulation"]["ohm"]}}));
         }
         Ok(())
+    }
+    pub fn probe_node(&self) -> &str {
+        let scope = &self.terminals["scope"];
+        scope["probeInput"]
+            .as_str()
+            .unwrap_or_else(|| scope["tips"][self.tap].as_str().unwrap())
     }
     pub fn get(&self, name: &str) -> &Json {
         &self.parts.iter().find(|p| p["ref"] == name).unwrap()["params"]

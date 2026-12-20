@@ -7,12 +7,13 @@ pub const BNC_DIV: f64 = 0.02;
 pub const TIP_DIV: f64 = BNC_DIV * 10.;
 const RECORDS: usize = 16;
 
-pub const SPANS: [(&str, f64, f64); 5] = [
+pub const SPANS: [(&str, f64, f64); 6] = [
     ("am", 0., 2e6),
     ("rf", 954e3, 1026e3),
     ("if", 419e3, 491e3),
     ("af", 0., 20e3),
     ("full", 0., RATE / 2.),
+    ("hf", 0., 10e6),
 ];
 pub fn scope_band(mode: &str) -> Result<Option<Band>> {
     if mode == "time" {
@@ -25,12 +26,28 @@ pub fn scope_band(mode: &str) -> Result<Option<Band>> {
     Ok(Some(Band { start_hz, end_hz }))
 }
 
-#[derive(Default, Clone)]
+#[derive(Clone)]
 pub struct ScopeMemory {
+    pub tip_div: f64,
     seq: usize,
     codes: Vec<i16>,
 }
+impl Default for ScopeMemory {
+    fn default() -> Self {
+        Self {
+            tip_div: TIP_DIV,
+            seq: 0,
+            codes: vec![],
+        }
+    }
+}
 impl ScopeMemory {
+    pub fn for_fixture(f: &crate::fixture::Fixture) -> Self {
+        Self {
+            tip_div: f.terminals["scope"]["tipDiv"].as_f64().unwrap_or(TIP_DIV),
+            ..Default::default()
+        }
+    }
     pub fn push(&mut self, seq: usize, codes: &[i16]) {
         assert_eq!(codes.len(), BLOCK);
         // A cached first packet may be followed by a fresh solve of packet 1.
@@ -56,7 +73,7 @@ impl ScopeMemory {
         Spectrum::measure(
             &self.codes[self.codes.len() - blocks * BLOCK..],
             RATE,
-            TIP_DIV / 32.,
+            self.tip_div / 32.,
         )
     }
 }

@@ -307,6 +307,9 @@ fn noise_bank(r: &Receiver, ports: &[f64], len: usize) -> Result<(Vec<f32>, Vec<
 }
 impl Receiver {
     pub fn sound(&self, len: usize) -> Result<Vec<f32>> {
+        if self.fixture.terminals.get("phone").is_none() {
+            return Err("no headphones connected".into());
+        }
         if !len.is_power_of_two() || !(512..=131072).contains(&len) {
             return Err("invalid programme duration".into());
         }

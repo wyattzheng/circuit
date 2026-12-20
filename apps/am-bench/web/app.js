@@ -15,7 +15,8 @@ function spanLabel(low, high) {
   if (low) return 'FFT · ' + (high + low) / 2000 + ' ± ' + (high - low) / 2000 + ' kHz'
   return 'FFT · 0–' + (high >= 1e6 ? high / 1e6 + ' MHz' : high / 1e3 + ' kHz')
 }
-let scopeMode = 'time',
+const wired = assets.wired
+let scopeMode = wired ? 'am' : 'time',
   cursor = null,
   lastSpan = 'am'
 function setScopeMode(mode, x = null) {
@@ -54,7 +55,8 @@ const defaults = (index) => ({
   tap: 3,
   changes: {},
 })
-let config = defaults(0),
+let config = wired ? { ...defaults(assets.fixture.layouts[0][0]), tap: assets.fixture.tap, ...assets.fixture.wiring } : defaults(0),
+  lead,
   attributes,
   revision = 0,
   worker,
@@ -96,8 +98,7 @@ function play() {
   for (const v of pcm) peak = Math.max(peak, Math.abs(v))
   // A listening gain only. Keep the pressure samples intact in Pa.
   const level = 0.38 / Math.max(1e-12, peak)
-  for (let i = 0; i < pcm.length; i++)
-    channel[i] = level * pcm[i] * Math.min(1, i / 120, (pcm.length - i - 1) / 120)
+  for (let i = 0; i < pcm.length; i++) channel[i] = level * pcm[i] * Math.min(1, i / 120, (pcm.length - i - 1) / 120)
   player = context.createBufferSource()
   player.buffer = buffer
   player.loop = true
@@ -136,7 +137,7 @@ function showPacket(bytes) {
   if (!config.cells) showSupply(frame.supply)
   reading = { ...frame.reading, revision }
   const { cv } = reading
-  soundButton.disabled = false
+  soundButton.disabled = !!wired
   if ($('cvTuner').hidden) setDial(cv)
 }
 let lastFrame = 0,
@@ -173,6 +174,11 @@ function solve(method = 'capture') {
     }
     worker.onmessage = ({ data }) => {
       if (version !== revision) return
+      if (data.method === 'geometry') {
+        lead = data.lead
+        markWires()
+        return
+      }
       busy = false
       if (data.error) {
         halted = true
@@ -234,10 +240,13 @@ function change(next) {
   pcm = null
   preview = null
   attributes = data
-  for (const [j, b] of [...$('types').children].entries()) {
-    b.classList.toggle('on', j === i % 3)
-    b.setAttribute('aria-pressed', String(j === i % 3))
-  }
+  lead = null
+  if (wired) markWires()
+  else
+    for (const [j, b] of [...$('types').children].entries()) {
+      b.classList.toggle('on', j === i % 3)
+      b.setAttribute('aria-pressed', String(j === i % 3))
+    }
   hideTools()
   mount(data.geometry, next.cells)
   const cached = pristine ? assets.records[i] : null
@@ -266,8 +275,7 @@ function hideTools() {
 function setJumperDistance(mm) {
   const wire = attributes.geometry.geometry.jumper
   if (!wire) throw Error('请先把蓝线插回 50b')
-  if (mm !== null && (!Number.isFinite(mm) || mm < wire.min || mm > wire.max))
-    throw RangeError('跳线距离超出范围')
+  if (mm !== null && (!Number.isFinite(mm) || mm < wire.min || mm > wire.max)) throw RangeError('跳线距离超出范围')
   const jumperMm = mm === wire.home ? null : mm
   if (jumperMm === config.jumperMm) return hideTools()
   change({ ...config, jumperMm })
@@ -285,6 +293,7 @@ function setOpen(open) {
   change({ ...config, open })
 }
 function selectTap(tap) {
+  if (wired && !attributes.geometry.bench.taps.some(([i]) => i === tap)) return
   change({ ...config, tap })
 }
 function setValue(id, value) {
@@ -293,12 +302,45 @@ function setValue(id, value) {
   else changes[id] = value
   change({ ...config, changes })
 }
+function wiringChoice(label, enabled, installed, removed) {
+  const input = document.createElement('select')
+  input.setAttribute('aria-label', label)
+  input.add(new Option(installed, 'yes'))
+  input.add(new Option(removed, 'no'))
+  input.value = enabled ? 'yes' : 'no'
+  return input
+}
+const femto = (pf) => pf == null ? '未接' : (pf * 1000).toFixed(pf < 0.001 ? 2 : 1) + ' fF'
+function showCouplings() {
+  const panel = $('couplings')
+  if (!panel) return
+  if (!lead) {
+    panel.textContent = '正在计算各导体与次级信号线的互电容…'
+    return
+  }
+  const parts = [
+    ['Q2.C 测试线', lead.mutualPF],
+    ['探头延长线', lead.extensionPF],
+    ['探钩', lead.hookPF],
+    ['地夹回线', lead.returnPF],
+    ['同轴屏蔽层', lead.shieldPF],
+  ]
+  panel.replaceChildren()
+  for (const [name, value] of parts) {
+    const row = document.createElement('span')
+    const amount = document.createElement('b')
+    amount.textContent = femto(value)
+    row.append(name, amount)
+    panel.append(row)
+  }
+}
 function editPart(key) {
   const id = { b1: 'Q1', b2: 'Q2', bx: 'QX', cf: 'CF' }[key] || key
   const quick = $('quick'),
     host = $('quickInput')
   hideTools()
   host.replaceChildren()
+  quick.querySelector('small')?.remove()
   let apply
   const choices = (title, pairs, selected, install) => {
     $('part').textContent = title
@@ -309,7 +351,34 @@ function editPart(key) {
     host.append(input)
     apply = () => install(input.value)
   }
-  if (key === 'jumpHeight') {
+  if (wired && ['leadSpacing', 'board', 'jumpHeight'].includes(key)) {
+    const input = document.createElement('input')
+    input.type = 'number'
+    input.min = 1.5
+    input.max = 50
+    input.step = 0.1
+    input.required = true
+    input.value = config.leadSpacing
+    input.setAttribute('aria-label', 'Q2.C 与次级信号线轴距，毫米')
+    $('part').textContent = '次级引线与 Q2.C 测试线间距（mm）'
+    const collector = wiringChoice('Q2.C 测试线', config.collectorLead, '接上 Q2.C 测试线', '取下 Q2.C 测试线')
+    host.append(input, collector)
+    const note = document.createElement('small')
+    const panel = document.createElement('span')
+    panel.id = 'couplings'
+    note.append('可调 1.5–50 mm。取下测试线后，仍以原线位为准。', document.createElement('br'), '当前各导体与次级信号线的互电容', panel)
+    quick.append(note)
+    showCouplings()
+    apply = () => {
+      if (!input.reportValidity()) return
+      const collectorLead = collector.value === 'yes'
+      if (collectorLead === config.collectorLead && input.valueAsNumber === config.leadSpacing) hideTools()
+      else change({ ...config, leadSpacing: input.valueAsNumber, collectorLead })
+    }
+  } else if (wired && key === 'supply') {
+    notify('20 V 快充 · DP100 输出 6 V')
+    return
+  } else if (key === 'jumpHeight') {
     const wire = attributes.geometry.geometry.jumper
     if (!wire) return notify('请先把蓝线插回 50b')
     if (view !== 8) look(8)
@@ -389,14 +458,21 @@ function editPart(key) {
     const labels = ['L1', 'Q1.C', 'Q2.C', '2AP10 阳极', '检波输出', 'QX.C']
     choices(
       '探头位置 · 10×',
-      labels.slice(0, config.index >= 3 ? 6 : 5).map((s, k) => [k, s]),
+      wired ? attributes.geometry.bench.taps : labels.slice(0, config.index >= 3 ? 6 : 5).map((s, k) => [k, s]),
       config.tap,
       (v) => {
         if (mode.value !== scopeMode) setScopeMode(mode.value)
-        if (+v !== config.tap) selectTap(+v)
+        const extended = extension?.value === 'yes'
+        if (wired && (extended !== config.extension || +v !== config.tap)) change({ ...config, tap: +v, extension: extended })
+        else if (+v !== config.tap) selectTap(+v)
         else hideTools()
       },
     )
+    let extension
+    if (wired) {
+      extension = wiringChoice('探头接法', config.extension, '鳄鱼夹延长线', '直接钩住测点')
+      host.append(extension)
+    }
     const mode = document.createElement('select')
     mode.setAttribute('aria-label', '示波器显示')
     mode.add(new Option('时域', 'time'))
@@ -457,17 +533,51 @@ addEventListener('keydown', (e) => {
     look(0)
   }
 })
-;[...$('types').children].forEach((b, i) => (b.onclick = () => switchTo(i + (config.index >= 3 ? 3 : 0))))
+function markWires() {
+  if (!wired) return
+  $('gap').textContent = config.collectorLead ? config.leadSpacing + ' mm' : '引线'
+  $('pair').hidden = !config.collectorLead
+  $('pair').textContent = lead ? femto(lead.mutualPF) : '求场中…'
+  $('pair').title = '查看测试线、探头及地夹对次级信号线的互电容'
+  showCouplings()
+  $('inputNode').textContent = attributes.tap + (attributes.geometry.bench.extension ? ' 延长' : ' 直钩')
+  const { connected, link, connection } = attributes.geometry.bench
+  $('layout').textContent = assets.fixture.layouts.find(([id]) => id === config.index)[1]
+  $('coupler').title = connection + ' · 取下或接回级间电容'
+  $('coupler').textContent = connected ? attributes.values[link].value + ' ' + attributes.values[link].unit : '已拔下'
+  $('coupler').setAttribute('aria-pressed', String(connected))
+}
+if (wired) {
+  const host = $('types')
+  host.setAttribute('aria-label', '实物走线与测点')
+  host.innerHTML =
+    '<button id="layout" title="切换两级或三级直放"></button><button id="gap" title="调整 Q2.C 与次级引线轴距"></button><button id="pair" class="on" title="Q2.C 测试线与次级引线的互电容"></button><button id="coupler" title="级间电容"></button><button id="inputNode" title="切换 10× 探头和 FFT 档位"></button>'
+  $('gap').onclick = $('pair').onclick = () => editPart('leadSpacing')
+  $('layout').onclick = () => {
+    const [index] = assets.fixture.layouts.find(([id]) => id !== config.index)
+    const changes = { ...config.changes }
+    delete changes.link_open
+    change({ ...config, index, tap: assets.fixture.tap, changes })
+  }
+  $('coupler').onclick = () => setValue('link_open', attributes.geometry.bench.connected ? 1 : null)
+  $('inputNode').onclick = () => editPart('scope')
+  soundButton.style.display = 'none'
+  $('dock').querySelector('.divide').hidden = true
+  document.title = 'S9018 · 中波直放工作台'
+  setScopeMode('am')
+} else [...$('types').children].forEach((b, i) => (b.onclick = () => switchTo(i + (config.index >= 3 ? 3 : 0))))
 enableInput({ selectTap, setOpen, editPart, scopeKey, isOpen: () => config.open })
 window.bench = Object.freeze({
   get snapshot() {
     return structuredClone({
       config,
+      lead,
       reading,
       busy,
       playing,
       revision,
       tap: attributes.tap,
+      wiring: attributes.geometry.bench,
       jumper: attributes.geometry.geometry.jumper ?? null,
       scopeMode,
       spectrum: reading && scopeMode !== 'time' ? spectrum() : null,

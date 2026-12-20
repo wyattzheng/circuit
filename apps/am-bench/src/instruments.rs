@@ -3,7 +3,7 @@ use circuit_core::{ClockedElement, Result};
 use circuit_elements::instruments::*;
 use serde_json::Value;
 pub mod scope;
-pub use scope::{BNC_DIV, ScopeMemory, TIP_DIV};
+use scope::ScopeMemory;
 
 pub fn converter(f: &Fixture) -> Result<Adc> {
     let part = |name: &str| {
@@ -116,11 +116,11 @@ pub struct Displays {
     pub vdd: f64,
 }
 impl Displays {
-    pub fn new() -> Result<Self> {
+    pub fn new(f: &Fixture) -> Result<Self> {
         Ok(Self {
             scope: PanelState::new(SCOPE.surface)?,
             fft: None,
-            memory: ScopeMemory::default(),
+            memory: ScopeMemory::for_fixture(f),
             supply: PanelState::new(SUPPLY.surface)?,
             words: vec![],
             meter: [0.; 3],
@@ -160,7 +160,7 @@ impl Displays {
         } else {
             let mut t = 0.;
             for k in (0..=codes.len() - 2008).step_by(1650) {
-                let words = scope_words(&codes[k..k + 2000], 1, TIP_DIV, name);
+                let words = scope_words(&codes[k..k + 2000], 1, self.memory.tip_div, name);
                 if self.words.is_empty() {
                     SCOPE.advance(
                         &mut self.scope,

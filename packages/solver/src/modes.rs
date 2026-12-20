@@ -177,7 +177,18 @@ impl Solver {
     /// Rightmost finite pole in Hz. Two shifts resolve the slow leakage and RF
     /// time constants separately without inverting a singular storage matrix.
     pub fn rightmost_pole(&self) -> Result<f64> {
-        let mut worst = f64::NEG_INFINITY;
+        Ok(self
+            .small_signal_poles()?
+            .iter()
+            .map(|p| p.0)
+            .fold(f64::NEG_INFINITY, f64::max))
+    }
+
+    /// Finite poles below 2 GHz as (growth rate / 2π, signed frequency) in Hz.
+    /// A positive real part describes startup at the bias point. Large-signal
+    /// amplitude and frequency must still be found by transient integration.
+    pub fn small_signal_poles(&self) -> Result<Vec<(f64, f64)>> {
+        let mut poles = Vec::new();
         for shift in [0., 1e8] {
             let (a, _, _) = pencil(self, shift)?;
             // Zero storage columns are algebraic constraints. Their eigenvalues
@@ -202,10 +213,10 @@ impl Solver {
                 if (shift == 0. && pole.norm() < 5e6)
                     || (shift > 0. && (5e6..2e9).contains(&pole.norm()))
                 {
-                    worst = worst.max(pole.re)
+                    poles.push((pole.re, pole.im))
                 }
             }
         }
-        Ok(worst)
+        Ok(poles)
     }
 }

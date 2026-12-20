@@ -9,7 +9,7 @@ const dir = mkdtempSync(join(tmpdir(), 'circuit-offline-'))
 let browser
 try {
   const file = join(dir, '工作台.html')
-  copyFileSync('dist/am-bench.html', file)
+  copyFileSync('dist/am-comparison.html', file)
   browser = await puppeteer.launch({
     headless: true,
     executablePath: process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',

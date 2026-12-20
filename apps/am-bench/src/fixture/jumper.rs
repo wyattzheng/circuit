@@ -30,12 +30,16 @@ impl Hinge {
     }
 }
 
-pub(super) fn place(f: &mut Fixture, request: Option<f64>) -> Result<()> {
-    let id = if f.terminals["stages"].as_array().unwrap().len() == 3 {
+pub(super) fn detector_lead(f: &Fixture) -> &'static str {
+    if f.terminals["stages"].as_array().unwrap().len() == 3 {
         "J4"
     } else {
         "J3"
-    };
+    }
+}
+
+pub(super) fn place(f: &mut Fixture, request: Option<f64>) -> Result<()> {
+    let id = detector_lead(f);
     let original = points(&f.get(id)["route"])?;
     let chord = original[original.len() - 1] - original[0];
     let hinge = Hinge {

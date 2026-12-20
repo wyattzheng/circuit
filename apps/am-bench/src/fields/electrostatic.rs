@@ -220,7 +220,7 @@ fn potential(a: &Panel, b: &Panel, same: bool, images: &[(f64, f64)]) -> f64 {
     }
     K * v
 }
-pub(super) fn solve(f: &Fixture) -> Result<Coupling> {
+pub(super) fn solve(f: &Fixture, mut observe: impl FnMut(&str, &str, f64)) -> Result<Coupling> {
     let mut paths = vec![];
     let mut boxes = vec![];
     let mut patch = vec![];
@@ -397,7 +397,10 @@ pub(super) fn solve(f: &Fixture) -> Result<Coupling> {
             {
                 continue;
             }
-            emit(a, &b.key, &b.pins, pair * a.trans * b.trans)
+            // Report each physical pair once, before sharing its charge among terminals.
+            let pf = pair * a.trans * b.trans;
+            observe(&a.key, &b.key, pf);
+            emit(a, &b.key, &b.pins, pf)
         }
         error += (diag - red[i * h + i]).powi(2);
         if !matches!(a.kind.as_str(), "patch" | "external") {

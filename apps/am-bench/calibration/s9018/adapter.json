@@ -1,0 +1,17 @@
+{
+  "rectified_v": 310.0,
+  "turns_ratio": 4.5,
+  "magnetizing_h": 0.0005,
+  "peak_a": 0.38,
+  "efficiency": 0.84,
+  "reservoir_f": 0.00022,
+  "window_v": 0.045,
+  "clock_hz": 65000.0,
+  "spread": 0.12,
+  "edge_s": 5e-8,
+  "switch_ohm": 25.0,
+  "coupling_f": 2.2e-12,
+  "return_f": 1.0e-9,
+  "scope_return_f": 1.0e-10,
+  "gate_charge_c": 4.0e-8
+}

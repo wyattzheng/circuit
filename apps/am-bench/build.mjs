@@ -16,12 +16,17 @@ const bundle = (entry) =>
     target: 'es2022',
     loader: { '.glsl': 'text' },
   }).outputFiles[0].text
-const records = Array.from({ length: 6 }, (_, i) => {
-  const get = (ext) => bin(join(target, 'am-records', i + '.' + ext))
-  return { adc: get('adc'), pcm: get('pcm') }
-})
+const wired = process.argv.includes('--wired')
+const records = wired
+  ? []
+  : Array.from({ length: 6 }, (_, i) => {
+      const get = (ext) => bin(join(target, 'am-records', i + '.' + ext))
+      return { adc: get('adc'), pcm: get('pcm') }
+    })
+const fixture = JSON.parse(text(0))
 const assets = {
-  fixture: JSON.parse(text(0)),
+  wired,
+  fixture,
   wasm: bin(join(target, 'wasm32-unknown-unknown/release/am_bench.wasm')),
   worker: bundle('worker.js'),
   records,
@@ -36,5 +41,6 @@ const html =
   '*/\n' +
   script.replaceAll('</script', '<\\/script') +
   '</script></body></html>'
-writeFileSync('dist/am-bench.tmp', html)
-renameSync('dist/am-bench.tmp', 'dist/am-bench.html')
+const base = wired ? 'dist/am-bench' : 'dist/am-comparison'
+writeFileSync(base + '.tmp', html)
+renameSync(base + '.tmp', base + '.html')

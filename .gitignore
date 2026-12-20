@@ -2,3 +2,4 @@
 /dist/
 .DS_Store
 /node_modules/
+/apps/am-bench/calibration/s9018/detector/*.frame

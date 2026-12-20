@@ -89,10 +89,16 @@ impl Fields {
         for k in std::iter::once(0).chain(count..length) {
             let name = &names[k];
             let w = &find(name)["induction"];
-            let weight =
-                num(w, "k") * num(w, "turns") / turns * w["direction"].as_f64().unwrap_or(1.);
+            let direction = w["direction"].as_f64().unwrap_or(1.);
+            let weight = w["external"].as_f64().unwrap_or_else(|| num(w, "k")) * num(w, "turns")
+                / turns
+                * direction;
             for (a, y) in &windings {
-                link(a, name, num(f.get("Lp"), "henry") * y * weight)
+                let h = w["mutual_h"]
+                    .as_f64()
+                    .map(|m| m * direction)
+                    .unwrap_or_else(|| num(f.get("Lp"), "henry") * y * weight);
+                link(a, name, h)
             }
             weights.insert(name.clone(), weight);
             windings.push((name.as_str(), weight));
@@ -123,6 +129,7 @@ impl Fields {
                     * area
                     / 0.0002;
                 let h = if i < count { m(i, count) + core } else { core };
+                let h = h * g["feed_projection"].as_f64().unwrap_or(1.);
                 for j in 0..2 {
                     link(
                         &names[length + j],
@@ -187,7 +194,28 @@ impl Fields {
                 }
             }
         }
-        let electric = electrostatic::solve(f)?;
+        // Passive observations of physical pairs before terminal allocation.
+        // Registering a readout never creates an extra capacitance.
+        let monitors = &f.terminals["leadMonitors"];
+        let target = monitors["target"].as_str();
+        let sources = monitors["sources"].as_object();
+        let mut measurements = std::collections::BTreeMap::new();
+        let electric = electrostatic::solve(f, |a, b, pf| {
+            if Some(a) == target {
+                measurements.insert(b.to_owned(), pf);
+            } else if Some(b) == target {
+                measurements.insert(a.to_owned(), pf);
+            }
+        })?;
+        if let Some(sources) = sources {
+            for (key, id) in sources {
+                let id = id.as_str().ok_or("invalid field monitor")?;
+                let value = measurements
+                    .get(id)
+                    .ok_or_else(|| format!("field monitor missing {id}"))?;
+                f.view["geometry"]["leadSpacing"][key] = json!(value);
+            }
+        }
         Ok(Self { magnetic, electric })
     }
 }

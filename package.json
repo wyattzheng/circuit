@@ -11,6 +11,6 @@
     "build": "./build.sh",
     "test": "cargo test --locked --workspace",
     "regression": "cargo test --locked --release -p am-bench --test regression -- --include-ignored --test-threads=1",
-    "browser": "node apps/am-bench/tests/offline.mjs"
+    "browser": "node apps/am-bench/tests/workbench.mjs"
   }
 }

@@ -72,14 +72,23 @@ function rod(p, a, b, r, c, n = 14) {
   o.quaternion.setFromUnitVectors(Y, b.clone().sub(a).normalize())
   return o
 }
-const cyl = (p, curve, r, c, n = 48, s = 9) =>
-  mesh(p, new T.TubeGeometry(curve, n, r, s, false), c, [0, 0, 0])
+const cyl = (p, curve, r, c, n = 48, s = 9) => mesh(p, new T.TubeGeometry(curve, n, r, s, false), c, [0, 0, 0])
 function tube(p, path, r, c, t = '', n = 48) {
   const curve = new T.CatmullRomCurve3(path.map(vec))
   let o = cyl(p, curve, r, c, n)
   o.userData.curve = curve
   if (t) desc(o, t)
   return o
+}
+// The spacing readout refers to the field solver's actual piecewise-linear
+// centrelines. A smoothing spline can move them by several millimetres.
+function wire(parent, path, r, color) {
+  const g = group(parent)
+  for (let i = 1; i < path.length; i++) {
+    rod(g, path[i - 1], path[i], r, color)
+    if (i + 1 < path.length) mesh(g, new T.SphereGeometry(r, 12, 8), color, path[i])
+  }
+  return g
 }
 function clear(g) {
   g.traverse((x) => {
@@ -145,10 +154,7 @@ const pitch = fixture.board.pitch,
   X = (i) => (i - (fixture.board.columns + 1) / 2) * pitch,
   top = fixture.board.top
 const rowZ = { a: 6, b: 5, c: 4, d: 3, e: 2, f: -2, g: -3, h: -4, i: -5, j: -6, '+': -9, '-': 9 }
-const board = desc(
-  group(),
-  '830 孔面包板 · 2.54 mm 孔距\n每列 a–e、f–j 分别连通，两组电源轨均按整条连续处理。',
-)
+const board = desc(group(), '830 孔面包板 · 2.54 mm 孔距\n每列 a–e、f–j 分别连通，两组电源轨均按整条连续处理。')
 box(board, [0, 4.3, 0], [fixture.board.width, 8.6, fixture.board.depth], 0xd4d9d7, 1)
 const prefix = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j']
 const bctx = tex(3320, 1100)
@@ -190,9 +196,10 @@ for (let s of [-1, 1]) {
 decal(board, [0, top, 0], 166, 55, bctx)
 box(board, [0, 9.02, 0], [165, 0.04, 4.7], 0xbcc5c8)
 for (let z of [-2.22, 2.22]) box(board, [0, 9.1, z], [165, 0.2, 0.4], 0xa3abad)
+const secondaryTurns = fixture.rod.secondary
 const antenna = desc(
   group(world, [0, 12, -68]),
-  '铁氧体磁棒 · 直径 10 mm，长 200 mm\n初级 63 匝，次级 14 匝，匝比 4.5∶1',
+  '铁氧体磁棒 · 直径 10 mm，长 200 mm\n初级 63 匝，次级 ' + secondaryTurns + ' 匝',
 )
 cylinder(antenna, [0, 0, 0], fixture.rod.diameter / 2, fixture.rod.length, 0x3b414c, 'x', 48)
 for (let s of [-1, 1]) {
@@ -201,7 +208,7 @@ for (let s of [-1, 1]) {
 }
 for (const [start, count, step, col, id] of [
   [-12.6, fixture.rod.primary, 0.4, copper, 'L1 · 63 匝'],
-  [22, fixture.rod.secondary, 0.4, 0x24b383, 'L2 · 14 匝'],
+  [fixture.rod.secondaryStart ?? 22, secondaryTurns, 0.4, 0x24b383, 'L2 · ' + secondaryTurns + ' 匝'],
 ]) {
   cylinder(antenna, [start + (count * step) / 2, 0, 0], 5.34, count * step + 2, 0x825335, 'x')
   const points = []
@@ -211,10 +218,7 @@ for (const [start, count, step, col, id] of [
   }
   desc(tube(antenna, points, 0.19, col, '', count * 24, 7), id)
 }
-const capG = desc(
-  group(world, [-125, 32, -17]),
-  '空气可变电容 · 22 至 365 pF\n定片接 LC 热端，动片与机架接地。',
-)
+const capG = desc(group(world, [-125, 32, -17]), '空气可变电容 · 22 至 365 pF\n定片接 LC 热端，动片与机架接地。')
 const blades = group(capG),
   hub = group(capG),
   rotor = desc(group(capG), '动片组 · 接 GND，调节电容时旋转')
@@ -240,11 +244,7 @@ function plate(g, x, r, c) {
     sh.absarc(0, 0, 5, 0, -pi, true)
   }
   sh.lineTo(-r, 0)
-  const o = mesh(g, new T.ExtrudeGeometry(sh, { depth: 0.49, bevelEnabled: false, curveSegments: 22 }), c, [
-    x,
-    0,
-    0,
-  ])
+  const o = mesh(g, new T.ExtrudeGeometry(sh, { depth: 0.49, bevelEnabled: false, curveSegments: 22 }), c, [x, 0, 0])
   o.rotation.y = pi / 2
 }
 for (let i = 0; i < 17; i++) {
@@ -284,7 +284,8 @@ for (let z of [-11, 11]) {
   cylinder(ps, [62, 13, z], 4, 11, z < 0 ? red : black, 'x')
 }
 for (let j = 0; j < 12; j++) box(ps, [j * 4 - 32, 12, 24.7], [2, 9, 0.6], 0x101821)
-const scope = desc(group(world, [155, 0, 1]), 'ZOYI ZT-703S · 单通道示意\n屏幕显示解算出的液晶透光分布。')
+const model = assets.wired ? 'ZT706S' : 'ZT-703S'
+const scope = desc(group(world, [155, 0, 1]), 'ZOYI ' + model + ' · 单通道示意\n屏幕显示解算出的液晶透光分布。')
 box(scope, [0, 17, 0], [86, 34, 166], 0xb72d2d, 6)
 box(scope, [0, 24, 0], [81, 26, 159], 0x25303c, 4)
 for (let x of [-40, 40]) for (let z of [-63, 63]) box(scope, [x, 20, z], [9, 33, 36], red, 3.3)
@@ -293,7 +294,7 @@ const screen = tex(fixture.scope.width, fixture.scope.height),
   screenObj = decal(scope, [0, 38.12, -38], 66, 49.5, screen, true)
 own(screenObj, 'scope:screen')
 screenObj.material.map.magFilter = T.NearestFilter
-lettering(scope, [0, 37.2, -72], 51, 5, 'ZOYI    ZT-703S')
+lettering(scope, [0, 37.2, -72], 51, 5, 'ZOYI    ' + model)
 for (const [i, label] of ['PROBE', 'TIME', 'SPAN', 'FFT'].entries()) {
   const x = i * 17 - 25.5
   const key = own(group(scope, [x, 38, -3]), 'scope:' + label.toLowerCase())
@@ -322,7 +323,8 @@ function probe(shape) {
   const at = (s) => vec(t).addScaledVector(vec(hook.at(-1)).sub(vec(t)).normalize(), s)
   const jawAt = (s) => vec(g).addScaledVector(vec(end).sub(vec(g)).normalize(), s)
   const pr = group(probeG)
-  tube(pr, hook, 0.34, loopGold, '探针金属弯钩 · 输入端')
+  if (shape.coax) wire(pr, hook, 0.32, loopGold)
+  else tube(pr, hook, 0.34, loopGold, '探针金属弯钩 · 输入端')
   for (const [a, b, r, c] of [
     [3, 6, 0.75, clipMetal],
     [5, 16, 1.65, ink],
@@ -337,26 +339,22 @@ function probe(shape) {
     rod(pr, at(a), at(b), r, c, 24)
   for (let j = 0; j < 5; j++) rod(pr, at(49 + 2 * j), at(50 + 2 * j), 3.7, black)
   const v = at(70)
-  tube(
-    pr,
-    [v, at(83).add(V(0, 7, -9)), [84, 74, -43], [116, 39, -106], [139, 22, -117], [138, 22, -91]],
-    1.42,
-    black,
-    'CH1 同轴电缆 · 屏蔽段',
-    100,
-  )
+  if (shape.coax) wire(pr, shape.coax, 1.42, black)
+  else
+    tube(
+      pr,
+      [v, at(83).add(V(0, 7, -9)), [84, 74, -43], [116, 39, -106], [139, 22, -117], [138, 22, -91]],
+      1.42,
+      black,
+      'CH1 同轴电缆 · 屏蔽段',
+      100,
+    )
   const clip = group(probeG)
   const offset = (z, d) => jawAt(z).add(V(d, 0, 0))
   for (let d of [-1, 1]) {
     tube(
       clip,
-      [
-        offset(-0.25, d * 0.64),
-        offset(3, d * 1.06),
-        offset(7, d * 1.76),
-        offset(11, d * 0.6),
-        offset(15, -d * 1.35),
-      ],
+      [offset(-0.25, d * 0.64), offset(3, d * 1.06), offset(7, d * 1.76), offset(11, d * 0.6), offset(15, -d * 1.35)],
       0.62,
       clipMetal,
     )
@@ -367,9 +365,12 @@ function probe(shape) {
   rod(clip, jawAt(10).add(V(0, -1.9, 0)), jawAt(10).add(V(0, 1.9, 0)), 1.1, steel)
   rod(clip, jawAt(13), jawAt(22), 2.55, black)
   rod(clip, jawAt(21), end, 1.45, ink)
-  tube(clip, path, 0.74, black, 'CH1 地夹回线 · 与示波器输入地相连', 90).userData.curve
+  if (shape.coax) wire(clip, path, 0.75, black)
+  else tube(clip, path, 0.74, black, 'CH1 地夹回线 · 与示波器输入地相连', 90)
 }
 const components = group()
+const desk = group()
+desk.add(components, capG, antenna, board, ps, cells, probeG)
 function own(g, k) {
   g.userData.key = k
   return g
@@ -377,6 +378,7 @@ function own(g, k) {
 function place(parent, items) {
   const draw = {
     group,
+    wire,
     rod,
     box,
     tube,
@@ -395,6 +397,11 @@ function place(parent, items) {
 
 function mount(data, isCells) {
   clear(components)
+  antenna.position.fromArray(data.antennaPosition ?? [0, 12, -68])
+  capG.position.fromArray(data.capacitorPosition ?? [-125, 32, -17])
+  scope.position.fromArray(data.scopePosition ?? [155, 0, 1])
+  ps.rotation.y = data.powerYaw ?? 0
+  display.rotation.z = ps.rotation.y
   ps.position.fromArray(data.power)
   cells.position.copy(ps.position)
   ps.visible = !isCells

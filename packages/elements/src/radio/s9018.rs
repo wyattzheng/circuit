@@ -141,6 +141,12 @@ impl PortLaw for Bipolar {
             cf + cr,
             -cr,
         ]);
+        // DC uses expm1, while the fast transient law reuses exp and sqrt.
+        // At exactly zero deviation their last-bit difference must not inject
+        // a leakage current into an otherwise undisturbed unstable circuit.
+        if t.delta == [0., 0.] {
+            out[..2].fill(0.);
+        }
         0.
     }
     fn damping(&self, d: &[f64], bdf: bool) -> f64 {

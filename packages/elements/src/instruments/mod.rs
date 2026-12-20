@@ -16,3 +16,5 @@ pub use raster::{SpectrumView, meter_words, scope_words, spectrum_words};
 
 mod bridge;
 pub use bridge::{Bridge, BridgeInput, BridgeState};
+mod flyback;
+pub use flyback::{Flyback, FlybackInput, FlybackState};

@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>S9018 · Q2.C 高频自激实验</title>
+<style>
+*{box-sizing:border-box}body{background:#f4f6f5;color:#172e30;margin:0;font:15px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1080px;margin:auto;padding:32px 30px 50px}
+header,.row,nav,.options,.config{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+header,.row{justify-content:space-between}
+h1{font-size:27px;letter-spacing:-.6px;line-height:1.3;margin:4px 0 12px}
+h2{font-size:16px;margin:0}p{margin:8px 0}small,.hint{color:#51696b;font-size:13px}.id{font:600 12px ui-monospace,monospace;letter-spacing:1.5px;color:#007e71}
+button,input{font:inherit;color:inherit}button{border:1px solid #d4dedd;background:white;padding:7px 14px;cursor:pointer;border-radius:12px;font-weight:500;font-size:14px}
+button:hover{border-color:#006960}button[aria-pressed=true],#solve{background:#0b6861;color:white;border-color:transparent}
+button:disabled{opacity:.6;cursor:wait}
+nav{background:#e2eae7;border-radius:14px;padding:4px;gap:4px}nav button{background:transparent;border-color:transparent}
+.options{margin:14px 0 16px;gap:8px}
+.card{background:#fff;border:1px solid #dfe6e4;border-radius:18px;padding:20px 24px;margin-top:14px}
+article{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:14px}
+article div{display:grid;gap:3px}
+b{font-size:28px;line-height:1.3;font-weight:600;letter-spacing:-.5px}
+article div:first-child b{color:#00776b}
+.plots{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+svg{width:100%;display:block;overflow:visible}
+svg text{font:12px -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;fill:#5a7172}
+.grid{stroke:#e3eae9;stroke-width:1}.signal{fill:none;stroke-linejoin:round;stroke-linecap:round;stroke:#007f72;stroke-width:1.55}
+#curve{height:188px}#wave,#fft{height:192px}
+.config{align-items:end;gap:16px;margin:14px 0}
+label{font-size:13px;display:grid;flex:auto;color:#4e686b;gap:4px}
+input{width:100%;min-width:80px;padding:7px 10px;border:1px solid #c9d6d6;border-radius:9px;background:#f9fbfb;font-size:15px;color:#192c2d}
+#status{color:#00695d;margin-top:6px;min-height:18px}
+#desc{min-height:24px}summary{cursor:pointer;font-weight:600}details{margin-top:15px}details p{color:#4d6263}
+@media(max-width:750px){main{padding:18px 12px 30px}.card{padding:16px}.plots{grid-template-columns:1fr;gap:0}b{font-size:20px}small,.hint{font-size:12px}h1{font-size:23px;margin-bottom:4px}button{padding:6px 9px;font-size:13px}.options{gap:6px}label{width:42%}article{gap:12px 6px}article div{display:flex;flex-direction:column;justify-content:space-between}#curve{height:180px}.config{gap:10px}}
+</style>
+<main>
+<header><div><span class="id">S9018　/　Q2.C　·　仿真</span><h1>高频自激实验</h1></div>
+<nav><button id="space">移动引线</button><button id="shot">等效电容</button><button id="all">完整工作台</button></nav></header>
+<div class="options" id="presets"></div>
+<p class="hint" id="desc"></p>
+<section class="card">
+<article>
+<div><small>末段主峰</small><b id="freq"></b></div>
+<div><small>交流有效值</small><b id="level"></b></div>
+<div><small>2–8 MHz 有效值</small><b id="hf"></b></div>
+</article>
+<div class="row"><h2 id="chartTitle">起振过程</h2><small id="chartHint"></small></div>
+<svg id="curve" role="img" aria-label="一微秒窗口内的交流有效值"></svg>
+<div class="hint" id="explanation"></div>
+</section>
+<div class="plots">
+<section class="card"><div class="row"><h2>末段波形</h2><small>末尾 2 µs · 交流电压</small></div><svg id="wave" role="img" aria-label="Q2 集电极时域波形"></svg></section>
+<section class="card"><div class="row"><h2>频谱</h2><small>0–20 MHz · dBV</small></div><svg id="fft" role="img" aria-label="Q2 集电极频谱"></svg></section>
+</div>
+<section class="card"><div class="row"><h2>实验条件</h2><small id="sourceHint"></small></div>
+<form id="inputs" class="config">
+<label><span id="parameter">Q2.C 至 Q1.B（pF）</span><input id="feedback" type="number" step=".001" min="0" max="2" required></label>
+<label>次级额外并联（pF）<input id="secondary" type="number" min="0" step=".1" max="100" required></label>
+<label>Q1.B 旁路（pF）<input id="bypass" type="number" min="0" step=".1" max="1500" required></label>
+<button id="solve">重新求解</button>
+</form>
+<p class="hint" id="status" role="status"></p>
+<details><summary>接线和读数说明</summary>
+<p>移动引线实验假设 Q2.C 和 Q1.B 各有一段直径 0.6 mm 的导体，平行段长 20 mm。轴距是两根线中心之间的距离。只旋转集电极侧测试线，所有互电容由三维静电场计算。两条开路引线按等电位导体近似，未另计其电感。尺寸与次级附加负载均未实测。</p><p>6 V、三级 S9018、5.1 kΩ 集电极电阻、1 MΩ 反馈、C1 为 100 pF、C2 为 22 pF。沿用校准档案中的 Q2 至 Q3 断开、Q3.B 旁路 470 pF、未接检波器。磁棒 63∶16，10× 探头接 Q2.C。图中是包含探头负载的模拟节点电压，未经过 ADC 量化。</p>
+<p>散粒噪声实验从直流工作点开始，只在前 25 µs 激励三个 S9018 的基极和集电极噪声。完整工作台包含开关电源、电台、环境和器件噪声，显示预热后的 500 µs。频率由电路响应计算。两档附加次级电容用来探索实测频移，尚不能确定夹线改变了多少电容。</p>
+<p>步长 5 ns。上图每 1 µs 计算一次交流有效值，纵轴为对数。频谱取最后 65,536 点，Hann 窗，间隔 3.05 kHz。主峰在整个正频带搜索。频谱每五个频点保留最大值，带电压按窗带宽校正后积分。低于 1 µV 的末段不标主峰。</p></details>
+</section>
+</main>
+<script id="solver" type="text/plain">
+/*TRANSPORT*/
+let api
+self.onmessage=async({data})=>{
+ try{
+ if(!api)api=(await WebAssembly.instantiate(Uint8Array.from(atob(data.module),c=>c.charCodeAt(0)),{})).instance.exports
+ self.postMessage(JSON.parse(new TextDecoder().decode(exchange(api,9,data.params))))
+ }catch(e){self.postMessage({error:String(e)})}
+}
+</script>
+<script>
+const distances=/*DISTANCES*/
+const geo=[0,3,9,6,1,4,2,11].map(i=>distances[i])
+const records=/*OBSERVATIONS*/, wasm='/*MODULE*/'
+const $=id=>document.getElementById(id)
+const names=['反馈假设 A','反馈假设 B','B 加 470 pF','原接线模型','B 加 47 pF','仅增加次级负载','仅增加反馈']
+const layouts=['3 mm','8 mm','2.8 mm','2 mm','3 mm 加 471','8 mm 加 471','3 mm 无额外负载','2.8 mm 无额外负载']
+let index=0, full=false, spatial=true, worker, current
+const cases=()=>spatial?geo:records.filter(r=>r.full===full)
+const fields=['feedback','secondary','bypass'].map($)
+const unit=v=>v<1e-6?'＜1 µV':v<1e-3?(v*1e6).toFixed(1)+' µV':(v*1000).toFixed(v>.01?1:2)+' mV'
+function plot(id,points,xmax,ticks,ymin,ymax,yticks,extra){
+ const el=$(id),w=el.clientWidth,h=el.clientHeight,L=57,R=w-17,T=20,B=h-28
+ const x=i=>L+(R-L)*i/xmax,y=i=>B-(B-T)*(Math.min(ymax,Math.max(ymin,i))-ymin)/(ymax-ymin)
+ let s=''
+ const line=(a,b,c,d)=>'<line class="grid" x1="'+a+'" x2="'+c+'" y1="'+b+'" y2="'+d+'"/>'
+ const label=(a,b,str,anchor='middle')=>'<text x="'+a+'" y="'+b+'" text-anchor="'+anchor+'">'+str+'</text>'
+ for(const [j,t] of yticks)s+=line(L,y(j),R,y(j))+label(L-8,y(j)+4,t,'end')
+ for(const [j,t] of ticks)s+=line(x(j),T,x(j),B)+label(x(j),B+21,t,j===xmax?'end':'middle')
+ if(extra)s+=extra(x,y,L,R,T,B,label)
+ const path=points.map(([a,b])=>x(a).toFixed(2)+','+y(b).toFixed(2)).join(' ')
+ el.innerHTML=s+'<polyline class="signal" points="'+path+'"/>'
+}
+function draw(d){
+ const tiny=d.rms<1e-6
+ $('freq').textContent=tiny?'—':(d.hz/1e6).toFixed(3)+' MHz'
+ $('level').textContent=unit(d.rms);$('hf').textContent=unit(d.hf)
+ $('desc').textContent=d.full?'完整工作台预计算记录。电源、电台与各处噪声持续作用。下图显示预热后的 500 µs。':'前 25 µs 只启用三极管的散粒噪声，随后关闭全部随机激励，直流偏置保持不变。'
+ $('chartTitle').textContent=d.full?'连续运行':'起振与衰减'
+ $('chartHint').textContent='1 µs 窗口 · 对数刻度'
+ if(spatial)$('desc').textContent='仅改变 Q2.C 测试线的方位。两段导体的平行长度假设为 20 mm，互电容由三维静电场求解。'
+ $('sourceHint').textContent=spatial?'轴距与次级附加电容为假设值，未在实物上测量':'前两项未实测，原有三维场耦合始终保留'
+ $('chartHint').textContent=spatial?'前 25 µs 仅有散粒噪声 · 每格数据 1 µs':'1 µs 窗口 · 对数刻度'
+ const log=v=>Math.log10(Math.max(1e-13,v))
+ const labels=[[0,'1 V'],[-1,'100 mV'],[-2,'10 mV'],[-3,'1 mV'],[-4,'100 µV'],[-5,'10 µV'],[-6,'1 µV']]
+ plot('curve',d.envelope.map((v,i)=>[i+.5,log(v)]),500,($('curve').clientWidth<400?[0,125,250,375,500]:[0,100,200,300,400,500]).map(v=>[v,v===500?'500 µs':v]),-6,.4,labels,d.full?null:(x,y,L,R,T,B,label)=>
+ '<rect x="'+L+'" y="'+T+'" width="'+(x(25)-L)+'" height="'+(B-T)+'" fill="#f4bf612e"/><path d="M'+x(25)+' '+T+' V'+B+'" stroke="#b87621" stroke-dasharray="4 3"/>'+label(x(25)+5,12,'25 µs 关闭噪声','start'))
+ const max=Math.max(.001,...d.wave.map(Math.abs)),scale=[.001,.002,.005,.01,.02,.05,.1,.2,.5,1,2,5,10].find(z=>z>=max)||Math.ceil(max)
+ plot('wave',d.wave.map((v,i)=>[i/200,v]),2,[0,.5,1,1.5,2].map(v=>[v,v===2?'2 µs':v]),-scale,scale,[-1,-.5,0,.5,1].map(v=>[v*scale,scale<.1?+(v*scale*1000).toFixed(2)+' mV':+(scale*v).toFixed(3)+' V']))
+ plot('fft',d.spectrum.map((v,i)=>[(i+.5)*d.spacing/1e6,20*log(v)]),20,[[0,0],[5,5],[10,10],[15,15],[20,'20 MHz']],-120,5,[-120,-90,-60,-30,0].map(v=>[v,v]))
+ $('explanation').textContent=(spatial?'轴距 '+d.gap+' mm，Q2.C 与 Q1.B 互电容 '+d.coupling.toFixed(3)+' pF':'Q2.C → Q1.B 另加 '+d.params[0]+' pF')+'，次级另加 '+d.params[1]+' pF，Q1.B '+(d.params[2]?'旁路 '+d.params[2]+' pF':'无旁路')+'。'
+}
+function present(d,msg){
+ current=d
+ $('space').setAttribute('aria-pressed',spatial)
+ $('parameter').textContent=spatial?'引线轴距（mm）':'Q2.C 至 Q1.B（pF）'
+ $('feedback').min=spatial?1:0;$('feedback').max=spatial?12:2
+ $('all').setAttribute('aria-pressed',full);$('shot').setAttribute('aria-pressed',!full&&!spatial)
+ Array.from($('presets').children).forEach((b,i)=>{b.hidden=i>=cases().length;b.textContent=(spatial?layouts:names)[i]||"";b.setAttribute('aria-pressed',i===index)})
+ fields.forEach((el,i)=>el.value=spatial&&i===0?d.gap:d.params[i])
+ $('solve').disabled=full
+ $('status').textContent=msg|| (full?'这里是完整工作台的预计算记录。切回等效电容可修改参数。':'可编辑数值，在浏览器中用 Rust 求解。首次计算需要重新求三维场。')
+ if(spatial&&d.params[2]===470)$('status').textContent+=' 接 471 时实测近处 4.493 MHz，移远后强峰消失，移回后恢复到 4.484 MHz。模型移到 8 mm 仍起振。实物距离未知。'
+ fields.forEach(el=>el.disabled=full)
+ draw(d)
+}
+function select(i){
+ if(worker&&$('solve').dataset.busy){worker.terminate();worker=null;delete $('solve').dataset.busy}
+ index=i
+ present(cases()[i])
+}
+layouts.forEach((s,i)=>{const btn=document.createElement('button');btn.textContent=s;btn.onclick=()=>select(i);$('presets').append(btn)})
+$('space').onclick=()=>{spatial=true;full=false;select(0)}
+$('all').onclick=()=>{const i=spatial||index<0||index>=5?0:index;spatial=false;full=true;select(i)}
+$('shot').onclick=()=>{const i=spatial||index<0?0:index;spatial=false;full=false;select(i)}
+$('inputs').onsubmit=e=>{
+ e.preventDefault()
+ if(full||$('solve').disabled)return
+ const params=fields.map(x=>x.valueAsNumber)
+ const gap=spatial?params[0]:null
+ if(spatial)params[0]=0
+ $('solve').disabled=true;$('solve').dataset.busy='1'
+ $('status').textContent='正在计算直流工作点与非线性瞬态，图中仍为上一次结果…'
+ const started=performance.now()
+ const module=worker?'':wasm
+ if(!worker){
+ const url=URL.createObjectURL(new Blob([$('solver').textContent],{type:'text/javascript'}))
+ worker=new Worker(url);URL.revokeObjectURL(url)
+ }
+ const fail=msg=>{delete $('solve').dataset.busy;$('solve').disabled=false;$('status').textContent='本次未完成，仍显示上一次结果。'+msg;worker.terminate();worker=null}
+ worker.onerror=err=>fail(err.message)
+ worker.onmessage=({data})=>{
+ if(data.error)return fail(data.error)
+ delete $('solve').dataset.busy
+ index=cases().findIndex(r=>(!spatial||r.gap===gap)&&r.params.every((p,i)=>p===params[i]))
+ present(data,'本机求解完成，用时 '+((performance.now()-started)/1000).toFixed(1)+' 秒。')
+ }
+ worker.postMessage({module,params:[gap,params]})
+}
+window.addEventListener('resize',()=>draw(current))
+select(0)
+</script></html>

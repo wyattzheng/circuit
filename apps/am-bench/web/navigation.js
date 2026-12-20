@@ -37,7 +37,7 @@ export function look(index, animate = true) {
   const target = V(),
     eye = V()
   if (index === 0) {
-    const ptr = lens.overview(aspect, ps.position.x || -126)
+    const ptr = lens.overview(aspect, ps.getWorldPosition(V()).x || -126)
     const pose = new Float64Array(lens.memory.buffer, ptr, 6)
     eye.fromArray(pose)
     target.fromArray(pose, 3)
@@ -46,17 +46,15 @@ export function look(index, animate = true) {
       null,
       [[0, 13, 1], [0.03, 1, 0.62], 192, 112],
       [[0, 10, 0], [0, 1, 0.001], 185, 90],
-      [[1, 12, -68], [0.18, 0.75, 1], 226, 93],
+      [antenna.position, [0.18, 0.75, 1], 226, 93],
       [[56, 16, 7], [0.14, 0.8, 1], 76, 64],
-      [[155, 38, -38], [0, 1, 0.025], 94, 77],
-      [[-125, 28, -17], [-0.48, 0.75, 1], 99, 91],
+      [scope.position.clone().add(V(0, 38, -39)), [0, 1, 0.025], 94, 77],
+      [capG.position, [-0.48, 0.75, 1], 99, 91],
       [ps.position.clone().add(V(0, 12, 0)), [0.08, 1, 0.45], 145, 85],
       [[30, 14, -22], [0.04, 1, 0.34], 106, 120],
     ][index]
     target.copy(vec(center))
-    eye
-      .copy(target)
-      .addScaledVector(vec(axis).normalize(), (Math.max(width / aspect, height) / (2 * half)) * 1.055)
+    eye.copy(target).addScaledVector(vec(axis).normalize(), (Math.max(width / aspect, height) / (2 * half)) * 1.055)
   }
   view = index
   const ticket = ++poseTicket

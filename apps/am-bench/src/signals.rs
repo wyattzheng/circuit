@@ -4,6 +4,42 @@ use circuit_solver::{Stream, mul};
 use std::f64::consts::{SQRT_2, TAU};
 pub const RATE: f64 = 200_000_000.;
 pub const BLOCK: usize = 50_000;
+
+/// Analogue integration steps between two samples of the instrument.
+/// The ADC buffer length, trigger, time base and FFT stay on the ADC clock.
+#[derive(Clone, Copy)]
+pub(crate) struct Grid {
+    pub stride: usize,
+    pub rate: f64,
+    pub steps: usize,
+}
+impl Grid {
+    pub fn new(f: &Fixture) -> Result<Self> {
+        let stride = match f.terminals["transient"]["stepsPerSample"].as_u64() {
+            None | Some(1) => 1,
+            Some(2) => 2,
+            Some(4) => 4,
+            _ => return Err("invalid integration clock".into()),
+        };
+        Ok(Self {
+            stride,
+            rate: RATE * stride as f64,
+            steps: BLOCK * stride,
+        })
+    }
+    pub fn samples(self, data: &mut Vec<f64>, rows: usize) {
+        if self.stride == 1 {
+            return;
+        }
+        for i in 0..rows * BLOCK {
+            data[i] = data[i * self.stride];
+        }
+        // Stream history follows the observation rows. Never resample it.
+        let end = data.len();
+        data.copy_within(rows * self.steps..end, rows * BLOCK);
+        data.truncate(end - rows * (self.steps - BLOCK));
+    }
+}
 pub const ORIGIN: f64 = 43690. / 16000.;
 pub struct Random(pub u32);
 impl Random {
@@ -87,7 +123,7 @@ impl Receiver {
     pub fn stream(&self) -> Result<Stream> {
         let s = &self.solver;
         s.stream(
-            RATE,
+            Grid::new(&self.fixture)?.rate,
             CARRIER,
             s.equations().drives.get("I.mix").map(|v| {
                 (
@@ -146,10 +182,18 @@ pub struct Excitation {
 }
 impl Excitation {
     pub fn new(r: &Receiver, stream: &Stream, seq: usize, prior: &[f64]) -> Result<Self> {
-        let len = if seq == 0 { 4 * BLOCK } else { BLOCK };
+        let grid = Grid::new(&r.fixture)?;
+        let rate = grid.rate;
+        let block = grid.steps;
+        // Keep the first source buffer bounded, including at the finer clock.
+        let len = if seq == 0 {
+            (4 * BLOCK).max(2 * block)
+        } else {
+            block
+        };
         let n = stream.n;
         let eq = r.solver.equations();
-        let time = |i: usize| ((seq * BLOCK + BLOCK) as f64 - len as f64) / RATE + i as f64 / RATE;
+        let time = |i: usize| ((seq * block + block) as f64 - len as f64) / rate + i as f64 / rate;
         let clock = |i| time(i) + ORIGIN + 0.020;
         let lo = if eq.drives.contains_key("I.mix") {
             let p = r.fixture.get("LO");
@@ -164,7 +208,7 @@ impl Excitation {
                 if seq > 0 {
                     1.
                 } else {
-                    (TAU / 4. * (i as f64 / (RATE * 60e-6)).min(1.))
+                    (TAU / 4. * (i as f64 / (rate * 60e-6)).min(1.))
                         .sin()
                         .powi(2)
                 }
@@ -237,7 +281,7 @@ impl Excitation {
             }
         }
         let fft = Transform::new(len);
-        let df = RATE / len as f64;
+        let df = rate / len as f64;
         let mut re = vec![0.; len];
         let mut im = re.clone();
         let mut a = re.clone();

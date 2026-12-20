@@ -1,0 +1,66 @@
+{
+  "setup": {
+    "primary_turns": 63,
+    "secondary_turns": 16,
+    "diameter_mm": 10,
+    "length_mm": 200,
+    "gap_mm": 2,
+    "probe": "10x CH1 AC, secondary to common GND for resonance sweeps",
+    "receiver_supply_V": 0,
+    "C1_to_Q1": false,
+    "excitation": "series injection at secondary, probe at the same terminal",
+    "generator": "1 V sine setting, assumed 1 Vpp for inductance estimates",
+    "rod_material": "MnZn",
+    "secondary_turns_approximate": true,
+    "generator_ohm_assumed": 50
+  },
+  "measured": {
+    "DP_switch_kHz": 250,
+    "DP_switch_fit_Hz": 249927.3,
+    "Q1_in_circuit_ohm": {
+      "collector": 5310,
+      "feedback": 995000
+    },
+    "C1_meter": {
+      "instrument": "ZT-706S / OpenOSC",
+      "disconnected": true,
+      "open_pF": 0,
+      "marking": "101",
+      "tolerance": null,
+      "readings_pF": [
+        85,
+        86
+      ],
+      "reference": "diagnostic only"
+    }
+  },
+  "nominal": {
+    "collector_ohm": 5100,
+    "feedback_ohm": 1000000,
+    "C1_pF": 100
+  },
+  "loss_calibration": {
+    "record": "rewound.json",
+    "series_ohm": 470000,
+    "target_Q": 68.04,
+    "target_kHz": 862.7,
+    "selection": "Mean half-power Q and mean fitted center from both 470 kOhm runs, both directions. Includes leads and CH1. Other loads are checks only."
+  },
+  "coupling": {
+    "record": "rewound.json",
+    "band_kHz": [
+      100,
+      200
+    ],
+    "method": "Mean of sqrt((sp / ss) * (ps / pp)) rounded to two decimals. Effective coupling, pending independent inductance measurements.",
+    "k": 0.72
+  },
+  "inductance": {
+    "series_ohm": 510,
+    "source_Vpp_assumed": 1,
+    "primary_uH": 390,
+    "secondary_uH": 30,
+    "method": "Approximate inductive voltage divider at 100, 150 and 200 kHz with first-order tank correction. Median rounded to two significant digits. Depends on assumed generator amplitude and impedance. No direct L measurement.",
+    "primary_self_pF_assumed": 6
+  }
+}

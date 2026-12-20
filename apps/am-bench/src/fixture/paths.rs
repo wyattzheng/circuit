@@ -49,10 +49,16 @@ fn fixed_loop(routes: &Routes, name: &str) -> Result<Vec<Point>> {
         "Lp" => join(&["-lead0", "lead1", "-var-", "var+"]),
         "J1" => join(&["lead3", "J1", "E1", "-coilGround", "-lead2"]),
         "J2" => join(&["J2", "E2", "-E1"]),
-        "J3" => join(&["J3", "E3", "-E2"]),
+        "J3" if routes.contains_key("E3") => join(&["J3", "E3", "-E2"]),
+        "J3" => return Err("detector lead has no third-stage emitter return".into()),
         "clip" => {
-            let tip = routes["pin.probe"][0];
-            p.push(tip);
+            let extension = routes.get("probe.extension").filter(|v| !v.is_empty());
+            let tip = extension.map_or(routes["pin.probe"][0], |v| v[0]);
+            if let Some(path) = extension {
+                p.extend_from_slice(path)
+            } else {
+                p.push(tip);
+            }
             p.extend_from_slice(&routes["clip"]);
             let end = *p.last().unwrap();
             let g = end - Point(0., 10., 24.);
@@ -109,7 +115,7 @@ pub(super) fn update(f: &mut Fixture, id: &str, old: &[Point], new: &[Point]) ->
                 .as_array()
                 .is_some_and(|r| !r.is_empty())
                 && (matches!(text(p, "type"), "RFLead" | "LeadedResistor")
-                    || matches!(text(p, "ref"), "pin.probe" | "clip"))
+                    || matches!(text(p, "ref"), "pin.probe" | "clip" | "probe.extension"))
         })
         .map(|p| Ok((text(p, "ref"), points(&p["params"]["route"])?)))
         .collect::<Result<_>>()?;
@@ -189,6 +195,102 @@ pub(super) fn update(f: &mut Fixture, id: &str, old: &[Point], new: &[Point]) ->
             term[1] = json!(term[1].as_f64().unwrap() + delta * k);
         }
         w["exposure"] = json!(h2.sqrt());
+    }
+    Ok(())
+}
+
+pub(super) fn shift_loop(
+    f: &mut Fixture,
+    old: &[(String, Vec<Point>)],
+    loop_id: &str,
+) -> Result<()> {
+    let routes: Routes = f
+        .parts
+        .iter()
+        .filter(|p| {
+            p["params"]["route"]
+                .as_array()
+                .is_some_and(|r| !r.is_empty())
+                && (matches!(text(p, "type"), "RFLead" | "LeadedResistor")
+                    || matches!(text(p, "ref"), "pin.probe" | "clip" | "probe.extension"))
+        })
+        .map(|p| Ok((text(p, "ref"), points(&p["params"]["route"])?)))
+        .collect::<Result<_>>()?;
+    let after = pieces(&fixed_loop(&routes, loop_id)?);
+    let mut prev = routes.clone();
+    for (k, r) in old {
+        prev.insert(k, r.clone());
+    }
+    let before = pieces(&fixed_loop(&prev, loop_id)?);
+    let loops = f
+        .parts
+        .iter()
+        .find(|p| p["ref"] == "loopField")
+        .ok_or("missing loop field")?;
+    let indices = loops["induction"]["indices"].as_array().unwrap();
+    let mut matrix = loops["induction"]["matrixNH"].clone();
+    let names = super::names(&loops["pins"]);
+    let feed = matrix.as_array().unwrap().len() - 1;
+    let pivot = if loop_id == "feed" {
+        feed
+    } else {
+        indices[names
+            .iter()
+            .position(|&s| s == loop_id)
+            .ok_or("missing loop")?]
+        .as_u64()
+        .unwrap() as usize
+    };
+    for (i, k) in indices
+        .iter()
+        .zip(names)
+        .map(|(i, k)| (i.as_u64().unwrap() as usize, k))
+        .chain([(feed, "feed")])
+    {
+        if i == pivot {
+            continue;
+        }
+        let path = pieces(&fixed_loop(&routes, k)?);
+        let h = if pivot == feed {
+            // Both conductors and the return are known for this placement.
+            mutual(&after, &path)
+        } else {
+            matrix[pivot][i].as_f64().unwrap() + mutual(&after, &path) - mutual(&before, &path)
+        };
+        matrix[pivot][i] = json!(h);
+        matrix[i][pivot] = json!(h);
+    }
+    let axial = if loop_id == "feed" {
+        // Biot–Savart at the rod centre for the 0.2 mA reference current.
+        // mm -> m and T -> pT give 1e-7 * 0.0002 * 1e3 * 1e12.
+        let coil = &f
+            .parts
+            .iter()
+            .find(|p| p["ref"] == "Lp")
+            .ok_or("missing rod")?["induction"];
+        let center = points(&json!([coil["centerM"]]))?[0] * 1000.;
+        let (sin, cos) = num(coil, "angleDeg").to_radians().sin_cos();
+        let axis = Point(cos, 0., -sin);
+        Some(
+            after
+                .iter()
+                .map(|&(p, dl)| {
+                    let d = center - p;
+                    20000. * dl.cross(d).dot(axis) / d.length().powi(3)
+                })
+                .sum::<f64>(),
+        )
+    } else {
+        None
+    };
+    let induction = &mut f
+        .parts
+        .iter_mut()
+        .find(|p| p["ref"] == "loopField")
+        .unwrap()["induction"];
+    induction["matrixNH"] = matrix;
+    if let Some(pt) = axial {
+        induction["axialPT"] = json!(pt);
     }
     Ok(())
 }

@@ -27,4 +27,8 @@ Circuit（电路）──→ Solver（求解器）──→ View（视图）
 
 ## 运行
 
-执行 `npm ci && ./build.sh`，然后用浏览器打开 `dist/am-bench.html`。点蓝色跳线的中段（J）可调它到磁棒轴线的距离，点「应用」后重新求解。点示波器放大，按面板上的 **FFT**（F）切换时域和频谱，按 **SPAN**（S）切换频段。点频谱可读取该处的频率和电压。
+执行 `npm ci && ./build.sh`，用浏览器打开 `dist/am-bench.html`。默认按[实物接线](apps/am-bench/calibration/s9018/README.md)运行两级 S9018 直放，接入 2AP10 检波器和快充供电的 DP100。10× 探头直钩 Q2.C，点底栏测点可切换到检波输出。
+
+点示波器放大，按 **FFT**（F）切换时域和频谱，按 **SPAN**（S）切换频段。点频谱可读取频率和电压。[实测与仿真对照](apps/am-bench/calibration/s9018/detector/README.md)记录了电源干扰如何传到检波输出。
+
+执行 `./build.sh --compare` 可另行生成直放、再生和超外差对比页 `dist/am-comparison.html`。

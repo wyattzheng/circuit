@@ -4,7 +4,7 @@ use crate::{
     capture::Capture,
     fixture::*,
     hardware::SCOPE,
-    scope::{SPANS, ScopeMemory, TIP_DIV, scope_band},
+    scope::{SPANS, ScopeMemory, scope_band},
     signals::{BLOCK, RATE},
 };
 use circuit_core::{ClockedElement, Result};
@@ -19,8 +19,10 @@ struct App {
     dial: crate::tuning::Dial,
     bytes: Vec<u8>,
     session: Option<Capture>,
+    startup_bench: Option<(Option<f64>, crate::oscillation::Bench)>,
     screen: Option<Replay>,
     tap: String,
+    memory: ScopeMemory,
     fft: Option<SpectrumView>,
 }
 struct Replay {
@@ -78,25 +80,61 @@ pub extern "C" fn request(command: u32) -> i32 {
 impl App {
     fn call(&mut self, command: u32) -> Result<()> {
         match command {
+            9 => {
+                let (gap, p): (Option<f64>, [f64; 3]) =
+                    serde_json::from_slice(&self.bytes).map_err(|e| e.to_string())?;
+                if self
+                    .startup_bench
+                    .as_ref()
+                    .is_none_or(|(prev, _)| *prev != gap)
+                {
+                    let bench = match gap {
+                        Some(mm) => crate::oscillation::Bench::with_gap(mm)?,
+                        None => crate::oscillation::Bench::new()?,
+                    };
+                    self.startup_bench = Some((gap, bench));
+                }
+                let data = self.startup_bench.as_ref().unwrap().1.measure(p, false)?;
+                self.bytes = serde_json::to_vec(&data).map_err(|e| e.to_string())?;
+            }
             0 | 1 | 8 => {
                 let data: Value = serde_json::from_slice(&self.bytes).map_err(|e| e.to_string())?;
-                let c = Configuration {
+                let mut c = Configuration {
                     index: data["index"].as_u64().ok_or("unknown circuit")? as usize,
                     tap: data["tap"].as_u64().map(|x| x as usize),
                     cells: data["cells"] == true,
                     open: data["open"] == true,
                     tank: data["tank"] == true,
                     flip: data["flip"] == true,
+                    wiring: None,
                     jumper_mm: data["jumperMm"].as_f64(),
                     changes: serde_json::from_value(data["changes"].clone())
                         .map_err(|e| e.to_string())?,
                 };
+                if let Some(mm) = data["leadSpacing"].as_f64() {
+                    let mut wired = S9018Bench::for_index(c.index)?
+                        .configuration(mm, c.tap.ok_or("missing tip")?)?;
+                    let wiring = wired.wiring.as_mut().ok_or("missing bench wiring")?;
+                    if let Some(x) = data["extension"].as_bool() {
+                        wiring.extension = x;
+                    }
+                    if let Some(x) = data["collectorLead"].as_bool() {
+                        wiring.collector_lead = x;
+                    }
+                    wired.changes.extend(c.changes);
+                    c = wired;
+                }
                 if c.index > 5 {
                     return Err("invalid circuit".into());
                 }
                 if command == 1 {
-                    self.session = Some(Capture::new(&c)?);
+                    let capture = Capture::new(&c)?;
                     self.bytes.clear();
+                    if let Some(lead) = capture.receiver.fixture.view["geometry"].get("leadSpacing")
+                    {
+                        self.bytes = serde_json::to_vec(lead).map_err(|e| e.to_string())?;
+                    }
+                    self.session = Some(capture);
                     return Ok(());
                 }
                 let mut f = Fixture::load(&c)?;
@@ -112,6 +150,7 @@ impl App {
                     return Ok(());
                 }
                 self.screen = None;
+                self.memory = ScopeMemory::for_fixture(&f);
                 self.tap = f.terminals["scope"]["labels"][f.tap]
                     .as_str()
                     .unwrap()
@@ -120,6 +159,17 @@ impl App {
                 for part in &f.parts {
                     let id = text(part, "ref");
                     let p = &part["params"];
+                    if part["type"] == "BenchDetector" {
+                        for (key, _) in crate::detector::LOAD {
+                            let (unit, scale) = if key.starts_with('C') {
+                                ("pF", 1e-12)
+                            } else {
+                                ("Ω", 1.)
+                            };
+                            values[key] = json!({"unit":unit,"scale":scale,"value":(num(p,key)/scale*1e6).round()/1e6});
+                        }
+                        continue;
+                    }
                     let (unit, scale, value) = match text(part, "type") {
                         "Resistor" | "LeadedResistor" => (
                             "Ω",
@@ -157,6 +207,20 @@ impl App {
                     };
                     let unit = values[id]["unit"].as_str().unwrap_or_default();
                     object["userData"]["title"] = json!(format!("{id} · {value} {unit}"));
+                    if matches!(id, "C3" | "C4")
+                        && f.terminals["detector"]["ref"] == "bench.detector"
+                    {
+                        if let Some(label) = object["children"]
+                            .as_array_mut()
+                            .and_then(|kids| kids.last_mut())
+                        {
+                            label["args"][3] = json!(if value == 470. {
+                                "471".into()
+                            } else {
+                                format!("{value}p")
+                            });
+                        }
+                    }
                     if unit == "Ω"
                         && value >= 10.
                         && value < 1e9
@@ -209,7 +273,7 @@ impl App {
                 let seq = f64::from_le_bytes(self.bytes[16..24].try_into().unwrap()) as usize;
                 let (state, mut memory) = match self.screen.take() {
                     Some(old) if seq > 1 => (old.state, old.memory),
-                    _ => (PanelState::new(SCOPE.surface)?, ScopeMemory::default()),
+                    _ => (PanelState::new(SCOPE.surface)?, self.memory.clone()),
                 };
                 memory.push(seq, &codes);
                 let mut replay = Replay {
@@ -273,7 +337,7 @@ impl App {
             if d.pos + 2008 > codes.len() {
                 d.pos = 0
             }
-            d.words = scope_words(&codes[d.pos..d.pos + 2000], 1, TIP_DIV, &self.tap);
+            d.words = scope_words(&codes[d.pos..d.pos + 2000], 1, d.memory.tip_div, &self.tap);
             d.pos += 1650;
         }
         let scan = if d.state.frames == 0 {
