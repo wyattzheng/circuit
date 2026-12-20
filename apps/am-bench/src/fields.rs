@@ -219,3 +219,7 @@ impl Fields {
         Ok(Self { magnetic, electric })
     }
 }
+
+#[cfg(test)]
+#[path = "../calibration/s9018/feedback/experiment.rs"]
+mod feedback;
