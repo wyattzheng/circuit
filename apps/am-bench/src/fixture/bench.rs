@@ -52,6 +52,18 @@ impl S9018Bench {
         }
     }
     pub fn configuration(self, mm: f64, tap: usize) -> Result<Configuration> {
+        if self == Self::Triple {
+            return self.dp100_configuration(mm, tap);
+        }
+        let mut c = self.setup(mm, tap, false)?;
+        c.cells = true;
+        c.changes.retain(|id, _| !id.starts_with("DP."));
+        c.changes.insert("CV".into(), 124e-12);
+        Ok(c)
+    }
+
+    /// The original supply-interference experiment uses the frame clip.
+    pub(crate) fn dp100_configuration(self, mm: f64, tap: usize) -> Result<Configuration> {
         let mut c = self.setup(mm, tap, false)?;
         // Dial setting from the loaded 810 kHz calibration, in farads.
         c.changes.insert("CV".into(), 86.014e-12);
@@ -132,7 +144,7 @@ impl S9018Bench {
             .map(|&i| json!([i, scope["labels"][i]]))
             .collect();
         f.view["bench"] = json!({"taps":taps, "link":link, "connection":description,
-            "connected": f.parts.iter().any(|p|p["ref"]==link)});
+            "cells": config.cells, "connected": f.parts.iter().any(|p|p["ref"]==link)});
 
         // Empty sockets remain floating conductors in the electrostatic mesh.
         // Remove the absent detector, amplifier, speaker load and their leads,

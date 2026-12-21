@@ -37,7 +37,7 @@ export function look(index, animate = true) {
   const target = V(),
     eye = V()
   if (index === 0) {
-    const ptr = lens.overview(aspect, ps.getWorldPosition(V()).x || -126)
+    const ptr = lens.overview(aspect, ps.position.x, scope.position.x, probeG.userData.clipZ)
     const pose = new Float64Array(lens.memory.buffer, ptr, 6)
     eye.fromArray(pose)
     target.fromArray(pose, 3)

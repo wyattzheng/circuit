@@ -192,15 +192,32 @@ impl Capture {
     pub fn packet(&self) -> Result<Vec<u8>> {
         let d = &self.displays;
         let r = &self.receiver;
+        // A cell pack has no DP100 display. Report the solved operating
+        // point at the pack terminals, with delivered current positive.
+        let [vin, volts, amps] = if self.cells {
+            let power = &r.fixture.terminals["power"];
+            let last = power["cells"]
+                .as_array()
+                .and_then(|cells| cells.last())
+                .and_then(|id| id.as_str())
+                .ok_or("missing battery")?;
+            [
+                0.,
+                r.solver.value(&variable(&r.solver, text(power, "out")))?,
+                -r.solver.value(&variable(&r.solver, last))?,
+            ]
+        } else {
+            d.meter
+        };
         let mut out = Vec::new();
         for v in [
             r.cv,
             r.gain()?,
             self.seq as f64,
             d.vdd,
-            d.meter[0],
-            d.meter[1],
-            d.meter[2],
+            vin,
+            volts,
+            amps,
             if self.cells {
                 0.
             } else {

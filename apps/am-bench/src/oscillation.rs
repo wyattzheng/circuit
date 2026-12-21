@@ -65,16 +65,25 @@ pub fn startup(
     noise_steps: usize,
     seed: u32,
 ) -> Result<Vec<f64>> {
-    startup_selected(r, rate, steps, noise_steps, seed, None)
+    startup_selected(
+        r,
+        rate,
+        steps,
+        noise_steps,
+        seed,
+        None,
+        r.fixture.probe_node(),
+    )
 }
 
-fn startup_selected(
+pub(crate) fn startup_selected(
     r: &Receiver,
     rate: f64,
     steps: usize,
     noise_steps: usize,
     seed: u32,
     source: Option<&str>,
+    observed: &str,
 ) -> Result<Vec<f64>> {
     if steps < 2 || noise_steps >= steps || !(rate.is_finite() && rate > 0.) {
         return Err("invalid startup window".into());
@@ -99,7 +108,7 @@ fn startup_selected(
     }
     let mut rng = Random(seed);
     let mut previous = vec![0.; shot.len()];
-    let obs = row(s, r.fixture.probe_node(), "guard");
+    let obs = row(s, observed, "guard");
     let mut trace = Vec::with_capacity(steps);
     let mut history = vec![];
     let chunk = steps.min(4096);
@@ -194,6 +203,7 @@ pub fn startup_from(r: &Receiver, source: Option<&str>) -> Result<Value> {
         (grid.rate * 25e-6).round() as usize,
         9001,
         source,
+        r.fixture.probe_node(),
     )?;
     Ok(analyze_trace(&trace, grid.stride))
 }
@@ -211,7 +221,7 @@ fn observation(trace: &[f64]) -> Value {
 
 // Inspect the analogue waveform at the integration clock. Keep the time
 // window fixed and retain out-of-band modes instead of aliasing them into it.
-fn analyze_trace(trace: &[f64], stride: usize) -> Value {
+pub(crate) fn analyze_trace(trace: &[f64], stride: usize) -> Value {
     let n = 65536 * stride;
     let y = &trace[trace.len() - n..];
     let mean = y.iter().sum::<f64>() / n as f64;
@@ -249,7 +259,7 @@ fn analyze_trace(trace: &[f64], stride: usize) -> Value {
         .collect();
     let envelope: Vec<_> = trace.chunks(200 * stride).map(rms).collect();
     json!({"rms":rms(y),"hz":hz,"peak":band(hz-50e3,hz+50e3),"hf":band(2e6,8e6),
-        "am":band(800e3,930e3),"spectrum":bin_max,"spacing":5.*df,"envelope":envelope,
+        "probe_hf":band(12e6,22e6),"am":band(800e3,930e3),"spectrum":bin_max,"spacing":5.*df,"envelope":envelope,
         "wave":waveform.iter().step_by(stride).map(|v|v-mean).collect::<Vec<_>>()})
 }
 

@@ -79,8 +79,8 @@ pub fn loaded_pair_with_adapter(
     if !(switch_hz.is_finite() && switch_hz > 0. && tune_hz.is_finite() && tune_hz > 0.) {
         return Err("invalid clock or tuning".into());
     }
-    let mut cfg =
-        S9018Bench::Pair.configuration(crate::fixture::BenchWiring::default().spacing_mm, 2)?;
+    let mut cfg = S9018Bench::Pair
+        .dp100_configuration(crate::fixture::BenchWiring::default().spacing_mm, 2)?;
     cfg.changes.insert("DP.bridge".into(), switch_hz);
     if !adapter {
         cfg.changes.insert("adapter".into(), 0.);

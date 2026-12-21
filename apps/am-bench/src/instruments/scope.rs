@@ -7,13 +7,14 @@ pub const BNC_DIV: f64 = 0.02;
 pub const TIP_DIV: f64 = BNC_DIV * 10.;
 const RECORDS: usize = 16;
 
-pub const SPANS: [(&str, f64, f64); 6] = [
+pub const SPANS: [(&str, f64, f64); 7] = [
     ("am", 0., 2e6),
     ("rf", 954e3, 1026e3),
     ("if", 419e3, 491e3),
     ("af", 0., 20e3),
     ("full", 0., RATE / 2.),
     ("hf", 0., 10e6),
+    ("return", 12e6, 22e6),
 ];
 pub fn scope_band(mode: &str) -> Result<Option<Band>> {
     if mode == "time" {

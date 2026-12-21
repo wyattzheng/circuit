@@ -32,6 +32,24 @@ fn mutual(a: &[(Point, Point)], b: &[(Point, Point)]) -> f64 {
     0.1 * sum
 }
 
+// Compare the folded conductor to a straight conductor made from exactly
+// the same segments. The singular self terms cancel, leaving the change
+// in partial inductance due to the relative positions and directions.
+pub(super) fn bend_delta_h(path: &[Point]) -> f64 {
+    let folded = pieces(path);
+    let mut offset = 0.;
+    let straight: Vec<_> = folded
+        .iter()
+        .map(|(_, dl)| {
+            let mm = dl.length();
+            let at = Point(offset + 0.5 * mm, 0., 0.);
+            offset += mm;
+            (at, Point(mm, 0., 0.))
+        })
+        .collect();
+    (mutual(&folded, &folded) - mutual(&straight, &straight)) * 1e-9
+}
+
 // The blue lead belongs only to the final detector loop. Its return path
 // cancels in the difference, so only the other, fixed loops are required.
 fn fixed_loop(routes: &Routes, name: &str) -> Result<Vec<Point>> {

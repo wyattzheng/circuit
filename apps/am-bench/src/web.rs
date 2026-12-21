@@ -207,17 +207,19 @@ impl App {
                     };
                     let unit = values[id]["unit"].as_str().unwrap_or_default();
                     object["userData"]["title"] = json!(format!("{id} · {value} {unit}"));
-                    if matches!(id, "C3" | "C4")
+                    if matches!(id, "C1" | "C2" | "C3" | "C4" | "C104" | "Cfb")
                         && f.terminals["detector"]["ref"] == "bench.detector"
                     {
                         if let Some(label) = object["children"]
                             .as_array_mut()
                             .and_then(|kids| kids.last_mut())
                         {
-                            label["args"][3] = json!(if value == 470. {
-                                "471".into()
-                            } else {
-                                format!("{value}p")
+                            label["args"][3] = json!(match (unit, value) {
+                                ("pF", 470.) => "471".into(),
+                                ("pF", 100.) => "101".into(),
+                                ("nF", 100.) => "104".into(),
+                                ("nF", _) => format!("{value}n"),
+                                _ => format!("{value}p"),
                             });
                         }
                     }
@@ -367,8 +369,8 @@ thread_local! {
     static FRAMING:RefCell<[f64;6]>=const{RefCell::new([0.;6])};
 }
 #[unsafe(no_mangle)]
-pub extern "C" fn overview(aspect: f64, supply_x: f64) -> *const f64 {
-    let f = crate::framing::overview(aspect, supply_x);
+pub extern "C" fn overview(aspect: f64, supply_x: f64, scope_x: f64, clip_z: f64) -> *const f64 {
+    let f = crate::framing::overview(aspect, supply_x, scope_x, clip_z);
     FRAMING.with_borrow_mut(|a| {
         *a = [
             f.eye.0, f.eye.1, f.eye.2, f.target.0, f.target.1, f.target.2,

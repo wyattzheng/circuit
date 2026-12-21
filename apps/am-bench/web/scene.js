@@ -320,6 +320,7 @@ const loopGold = mat(0xffbf4a, 0.3),
 function probe(shape) {
   clear(probeG)
   const { g, t, path, hook, end } = shape
+  probeG.userData.clipZ = Math.max(...path.map((p) => p[2]))
   const at = (s) => vec(t).addScaledVector(vec(hook.at(-1)).sub(vec(t)).normalize(), s)
   const jawAt = (s) => vec(g).addScaledVector(vec(end).sub(vec(g)).normalize(), s)
   const pr = group(probeG)

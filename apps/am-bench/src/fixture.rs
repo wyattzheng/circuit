@@ -6,9 +6,11 @@ mod adapter;
 mod bench;
 pub use bench::{BenchWiring, S9018Bench};
 mod bench_leads;
+mod bench_parts;
 mod jumper;
 mod measured;
 mod paths;
+mod probe_return;
 
 #[derive(Default)]
 pub struct Configuration {
@@ -227,8 +229,12 @@ impl Fixture {
                 adapter::install(&mut v)?;
             }
             if !wiring.rf_test {
-                v.clip_to_frame()?;
                 crate::detector::install(&mut v, if c.index == 0 { "c2" } else { "c3" }, c);
+                if c.cells && c.index == S9018Bench::Pair.index() {
+                    probe_return::install(&mut v, c)?;
+                } else {
+                    v.clip_to_frame()?;
+                }
             }
         }
         Ok(v)

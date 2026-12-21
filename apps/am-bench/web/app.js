@@ -12,6 +12,7 @@ import {
 import { view, look, enableInput } from './navigation.js'
 import { $, showScope, showSupply, resetDisplays, mount, positionDial, positionJumper } from './scene.js'
 function spanLabel(low, high) {
+  if (low >= 1e6) return 'FFT · ' + low / 1e6 + '–' + high / 1e6 + ' MHz'
   if (low) return 'FFT · ' + (high + low) / 2000 + ' ± ' + (high - low) / 2000 + ' kHz'
   return 'FFT · 0–' + (high >= 1e6 ? high / 1e6 + ' MHz' : high / 1e3 + ' kHz')
 }
@@ -218,6 +219,9 @@ function change(next) {
     notify('无法应用接线 · ' + error.message)
     return
   }
+  // The circuit definition owns the installed power source.
+  if (wired) next.cells = data.geometry.bench.cells
+  const refit = next.index !== config.index || next.changes.ground_mm !== config.changes.ground_mm
   const resume = playing
   stopAudio()
   worker?.terminate()
@@ -249,6 +253,7 @@ function change(next) {
     }
   hideTools()
   mount(data.geometry, next.cells)
+  if (wired && refit && view === 0) look(0)
   const cached = pristine ? assets.records[i] : null
   if (cached) {
     notify('')
@@ -363,6 +368,12 @@ function editPart(key) {
     $('part').textContent = '次级引线与 Q2.C 测试线间距（mm）'
     const collector = wiringChoice('Q2.C 测试线', config.collectorLead, '接上 Q2.C 测试线', '取下 Q2.C 测试线')
     host.append(input, collector)
+    let stopper
+    if (attributes.values.Rseries) {
+      const ohms = attributes.values.Rseries.value
+      stopper = wiringChoice('级间串阻', config.changes.series_bypass, '短接级间电阻', '串入 ' + ohms / 1000 + ' kΩ')
+      host.append(stopper)
+    }
     const note = document.createElement('small')
     const panel = document.createElement('span')
     panel.id = 'couplings'
@@ -372,11 +383,15 @@ function editPart(key) {
     apply = () => {
       if (!input.reportValidity()) return
       const collectorLead = collector.value === 'yes'
-      if (collectorLead === config.collectorLead && input.valueAsNumber === config.leadSpacing) hideTools()
-      else change({ ...config, leadSpacing: input.valueAsNumber, collectorLead })
+      const bypass = stopper?.value === 'yes'
+      if (collectorLead === config.collectorLead && input.valueAsNumber === config.leadSpacing && bypass === !!config.changes.series_bypass) return hideTools()
+      const changes = { ...config.changes }
+      if (bypass) changes.series_bypass = 1
+      else delete changes.series_bypass
+      change({ ...config, leadSpacing: input.valueAsNumber, collectorLead, changes })
     }
   } else if (wired && key === 'supply') {
-    notify('20 V 快充 · DP100 输出 6 V')
+    notify(config.cells ? '四节干电池串联' : '20 V 快充 · DP100 输出 6 V')
     return
   } else if (key === 'jumpHeight') {
     const wire = attributes.geometry.geometry.jumper
@@ -463,15 +478,24 @@ function editPart(key) {
       (v) => {
         if (mode.value !== scopeMode) setScopeMode(mode.value)
         const extended = extension?.value === 'yes'
-        if (wired && (extended !== config.extension || +v !== config.tap)) change({ ...config, tap: +v, extension: extended })
-        else if (+v !== config.tap) selectTap(+v)
+        const longGround = ground?.value === 'yes'
+        if (wired && (extended !== config.extension || +v !== config.tap || longGround !== !!config.changes.ground_mm)) {
+          const changes = { ...config.changes }
+          if (longGround) changes.ground_mm = 500
+          else delete changes.ground_mm
+          change({ ...config, tap: +v, extension: extended, changes })
+        } else if (+v !== config.tap) selectTap(+v)
         else hideTools()
       },
     )
-    let extension
+    let extension, ground
     if (wired) {
-      extension = wiringChoice('探头接法', config.extension, '鳄鱼夹延长线', '直接钩住测点')
+      extension = wiringChoice('探头接法', config.extension, '尖钩加延长线', '尖钩直连测点')
       host.append(extension)
+      if (attributes.values.Rseries) {
+        ground = wiringChoice('地夹接法', config.changes.ground_mm, '地夹加长 50 cm', '地夹直连检波地')
+        host.append(ground)
+      }
     }
     const mode = document.createElement('select')
     mode.setAttribute('aria-label', '示波器显示')
@@ -551,19 +575,21 @@ if (wired) {
   const host = $('types')
   host.setAttribute('aria-label', '实物走线与测点')
   host.innerHTML =
-    '<button id="layout" title="切换两级或三级直放"></button><button id="gap" title="调整 Q2.C 与次级引线轴距"></button><button id="pair" class="on" title="Q2.C 测试线与次级引线的互电容"></button><button id="coupler" title="级间电容"></button><button id="inputNode" title="切换 10× 探头和 FFT 档位"></button>'
+    '<button id="layout" title="切换两级再生或三级直放"></button><button id="gap" title="调整 Q2.C 与次级引线轴距"></button><button id="pair" class="on" title="Q2.C 测试线与次级引线的互电容"></button><button id="coupler" title="级间电容"></button><button id="inputNode" title="切换 10× 探头和 FFT 档位"></button>'
   $('gap').onclick = $('pair').onclick = () => editPart('leadSpacing')
   $('layout').onclick = () => {
     const [index] = assets.fixture.layouts.find(([id]) => id !== config.index)
     const changes = { ...config.changes }
     delete changes.link_open
+    delete changes.ground_mm
+    delete changes.series_bypass
     change({ ...config, index, tap: assets.fixture.tap, changes })
   }
   $('coupler').onclick = () => setValue('link_open', attributes.geometry.bench.connected ? 1 : null)
   $('inputNode').onclick = () => editPart('scope')
   soundButton.style.display = 'none'
   $('dock').querySelector('.divide').hidden = true
-  document.title = 'S9018 · 中波直放工作台'
+  document.title = 'S9018 · 中波接收工作台'
   setScopeMode('am')
 } else [...$('types').children].forEach((b, i) => (b.onclick = () => switchTo(i + (config.index >= 3 ? 3 : 0))))
 enableInput({ selectTap, setOpen, editPart, scopeKey, isOpen: () => config.open })

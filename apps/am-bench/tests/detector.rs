@@ -71,13 +71,46 @@ fn workbench_opens_on_the_loaded_direct_probe() -> Result<()> {
             assert_eq!(cfg.wiring, Some(wiring));
             let f = Fixture::load(&cfg)?;
             let part = |name: &str| f.parts.iter().find(|p| p["ref"] == name).unwrap();
-            assert_eq!(part("clip")["pins"], json!(["guard", "vac"]));
-            let point =
-                |v: &serde_json::Value| serde_json::from_value::<[f64; 3]>(v.clone()).unwrap();
-            assert_eq!(
-                point(&f.view["shape"]["g"]),
-                point(&f.get("var-")["route"][0])
-            );
+            let xyz =
+                |p: &serde_json::Value| serde_json::from_value::<[f64; 3]>(p.clone()).unwrap();
+            let pair = board == S9018Bench::Pair;
+            assert_eq!(cfg.cells, pair);
+            assert_eq!(f.view["bench"]["cells"], pair);
+            if pair {
+                assert_eq!(part("clip")["pins"], json!(["guard", "G52"]));
+                assert_eq!(
+                    xyz(&f.view["shape"]["g"]),
+                    xyz(&part("rail.G.52")["contacts"][0]["at"])
+                );
+                assert_eq!(f.terminals["power"]["cells"].as_array().unwrap().len(), 4);
+                assert_eq!(f.get("CV")["farad"], 124e-12);
+                assert_eq!(part("C2")["pins"], json!(["couple2", "series"]));
+                assert_eq!(part("pin.Cin21")["pins"], json!(["series"]));
+                assert_eq!(part("Rseries")["pins"], json!(["series", "b2"]));
+                assert_eq!(f.get("Rseries")["ohm"], 5100.);
+                assert_eq!(f.get("C104")["farad"], 100e-9);
+                assert_eq!(part("Cfb")["pins"], json!(["c1", "cap_fb"]));
+                assert_eq!(f.get("Cfb")["farad"], 470e-12);
+                assert_eq!(part("Rfb")["pins"], json!(["cap_fb", "tail"]));
+                assert_eq!(f.get("Rfb")["ohm"], 20000.);
+                assert_eq!(part("Lf")["induction"]["turns"], 3.);
+                assert_eq!(part("probe.shield")["pins"], json!(["guard", "shell"]));
+                assert_eq!(part("braid")["pins"], json!(["guard", "shell"]));
+                assert_eq!(part("usb_return")["pins"], json!(["shell", "pc"]));
+                assert_eq!(part("pc_coupling")["pins"], json!(["pc", "0"]));
+                assert_eq!(f.get("probe.shield")["route"], f.view["shape"]["coax"]);
+                assert!(f.parts.iter().all(|p| !matches!(
+                    p["ref"].as_str(),
+                    Some("bridge" | "DP.bridge" | "PD.switch")
+                )));
+                assert_eq!(f.get("clip")["extension_mm"], 0.);
+            } else {
+                assert_eq!(part("clip")["pins"], json!(["guard", "vac"]));
+                assert_eq!(xyz(&f.view["shape"]["g"]), xyz(&f.get("var-")["route"][0]));
+                assert_eq!(f.get("PD.switch")["output_v"], 20.);
+                assert_eq!(f.get("DP.bridge")["frequency"], 249927.3);
+                assert_eq!(f.get("CV")["farad"], 86.014e-12);
+            }
             assert!((num(f.get("clip"), "mm") - num(&f.view["shape"], "length")).abs() < 1e-6);
             assert_eq!(
                 part("bench.detector")["pins"],
@@ -91,10 +124,7 @@ fn workbench_opens_on_the_loaded_direct_probe() -> Result<()> {
                 p["ref"].as_str(),
                 Some("test.collector" | "probe.extension" | "HP" | "I.af")
             )));
-            assert_eq!(f.get("PD.switch")["output_v"], 20.);
-            assert_eq!(f.get("DP.bridge")["frequency"], 249927.3);
             assert_eq!(f.get("Ls")["henry"], 30e-6);
-            assert_eq!(f.get("CV")["farad"], 86.014e-12);
             assert_eq!(part("pin.probe")["pins"][0], f.probe_node());
             if tap == 4 {
                 assert_eq!(f.probe_node(), "bench_output");
@@ -103,5 +133,34 @@ fn workbench_opens_on_the_loaded_direct_probe() -> Result<()> {
             }
         }
     }
+    Ok(())
+}
+
+#[test]
+fn probe_ground_and_stopper_do_not_move_the_tip() -> Result<()> {
+    use am_bench::fixture::{Fixture, S9018Bench};
+    let mut config = S9018Bench::Pair.configuration(50., 2)?;
+    let original = Fixture::load(&config)?;
+    config.changes.insert("ground_mm".into(), 500.);
+    config.changes.insert("series_bypass".into(), 1.);
+    config.changes.insert("Rfb".into(), 47000.);
+    let long = Fixture::load(&config)?;
+    assert_eq!(long.probe_node(), original.probe_node());
+    assert_eq!(long.view["shape"]["g"], original.view["shape"]["g"]);
+    assert!((num(long.get("clip"), "mm") - num(original.get("clip"), "mm") - 500.).abs() < 1e-6);
+    assert_eq!(long.get("Rfb")["ohm"], 47000.);
+    assert!(
+        long.parts
+            .iter()
+            .any(|p| p["ref"] == "bridge" && p["pins"] == json!(["series", "b2"]))
+    );
+    config.changes.insert("link_open".into(), 1.);
+    let open = Fixture::load(&config)?;
+    assert_eq!(open.view["bench"]["connected"], false);
+    assert!(
+        open.parts
+            .iter()
+            .all(|p| !matches!(p["ref"].as_str(), Some("C2" | "pin.Cin21" | "pin.Cin20")))
+    );
     Ok(())
 }

@@ -223,3 +223,7 @@ impl Fields {
 #[cfg(test)]
 #[path = "../calibration/s9018/feedback/experiment.rs"]
 mod feedback;
+
+#[cfg(test)]
+#[path = "../calibration/s9018/return/experiment.rs"]
+mod probe_return;

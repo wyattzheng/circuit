@@ -20,13 +20,13 @@ fn coords(p: Point) -> [f64; 3] {
 fn length(route: &[Point]) -> f64 {
     route.windows(2).map(|p| (p[1] - p[0]).length()).sum()
 }
-fn part<'a>(f: &'a mut Fixture, id: &str) -> Result<&'a mut Json> {
+pub(super) fn part<'a>(f: &'a mut Fixture, id: &str) -> Result<&'a mut Json> {
     f.parts
         .iter_mut()
         .find(|p| p["ref"] == id)
         .ok_or_else(|| format!("missing {id}"))
 }
-fn tube(f: &mut Fixture, id: &str, route: &Json, radius: f64, color: u32) -> Result<()> {
+pub(super) fn tube(f: &mut Fixture, id: &str, route: &Json, radius: f64, color: u32) -> Result<()> {
     f.view["parts"]
         .as_array_mut()
         .ok_or("missing scene")?
@@ -116,6 +116,22 @@ fn layout(f: &mut Fixture) -> Result<()> {
     f.view["scopePosition"] = json!(BENCH_SCOPE);
 
     let old = point(&f.view["power"])?;
+    if !f.terminals["power"]["bridge"].is_string() {
+        // The cell pack and its leads already share the original socket positions.
+        // Remove the adapter graphics inherited from the bench supply.
+        let plug = old + Point(-55., 12., 0.);
+        let cable = old + Point(-61., 12., 0.);
+        f.view["parts"]
+            .as_array_mut()
+            .ok_or("missing scene")?
+            .retain(|o| {
+                !((o["type"] == "box"
+                    && point(&o["args"][0]).is_ok_and(|p| (p - plug).length() < 1e-6))
+                    || (o["type"] == "tube"
+                        && point(&o["args"][0][0]).is_ok_and(|p| (p - cable).length() < 1e-6)))
+            });
+        return Ok(());
+    }
     let [x, y, z] = BENCH_SUPPLY;
     let turn = |p: Point| Point(x + (old.0 - p.0), y + p.1 - old.1, z + (old.2 - p.2));
     f.view["power"] = json!(BENCH_SUPPLY);
@@ -244,15 +260,56 @@ impl Fixture {
     /// Terminate the return at the tuning capacitor frame. Route the same
     /// conductor for the electrical, magnetic and visual calculations.
     pub(crate) fn clip_to_frame(&mut self) -> Result<()> {
+        let frame = point(&self.get("var-")["route"][0])?;
+        self.route_clip("vac", frame, 0.)
+    }
+
+    /// Reuse the same probe, changing only its return. The extension and clip
+    /// form one series conductor. Its physical centreline drives both fields.
+    pub fn clip_to_detector(&mut self, extra_mm: f64) -> Result<()> {
+        if !extra_mm.is_finite() || !(0.0..=600.).contains(&extra_mm) {
+            return Err("invalid return extension length".into());
+        }
+        let node = self.terminals["detector"]["ground"]
+            .as_str()
+            .ok_or("missing detector return")?
+            .to_owned();
+        let rail = self
+            .parts
+            .iter()
+            .find(|p| p["params"]["kind"] == "rail" && p["pins"][0] == node)
+            .ok_or("missing detector rail")?;
+        let contact = point(&rail["contacts"][0]["at"])?;
+        self.route_clip(&node, contact, extra_mm)
+    }
+    fn route_clip(&mut self, node: &str, frame: Point, extra_mm: f64) -> Result<()> {
         let old = points(&self.get("clip")["route"])?;
         let start = *old.first().ok_or("missing return wire")?;
-        let frame = point(&self.get("var-")["route"][0])?;
         // Match the jaw-to-cable offset in paths::fixed_loop.
         let end = frame + Point(0., 10., 24.);
         // Keep the original lead at Q2.C. For farther taps allow just
         // enough extra wire to reach the same clip with a small bend.
-        let mm = length(&old).max((end - start).length() + 5.);
+        let original = self.get("clip")["base_mm"]
+            .as_f64()
+            .unwrap_or_else(|| length(&old));
+        // Undo the previous bend and contact corrections before rerouting.
+        let prior = self.get("clip")["extension_mm"]
+            .as_f64()
+            .unwrap_or_default();
+        let mm = original.max((end - start).length() + 5.) + extra_mm;
+        self.view["geometry"]["returnLeadMM"] = json!(original);
+        self.view["geometry"]["returnExtensionMM"] = json!(extra_mm);
         let route = |height| {
+            if extra_mm > 0. {
+                // Fold the extension out over the table, clear of the board.
+                let spread = (extra_mm * 0.16).min(80.);
+                return cable(&[
+                    start,
+                    start + Point(spread, height * 0.15, height),
+                    end + Point(-spread, height * 0.1, height),
+                    end,
+                ]);
+            }
             cable(&[
                 start,
                 start * 0.67 + end * 0.33 + Point(0., height, 0.),
@@ -271,11 +328,26 @@ impl Fixture {
         }
         let clip = route(lo);
         if (length(&clip) - mm).abs() > 1e-6 {
-            return Err("ground wire cannot reach frame".into());
+            return Err("ground wire cannot reach contact".into());
         }
         let p = part(self, "clip")?;
-        p["pins"][1] = json!("vac");
-        route_wire(&mut p["params"], &clip)?;
+        p["pins"][1] = json!(node);
+        let wire = &mut p["params"];
+        wire["base_mm"] = json!(original);
+        wire["extension_mm"] = json!(extra_mm);
+        if prior > 0. {
+            wire["henry"] = json!(num(wire, "henry") - paths::bend_delta_h(&old));
+            wire["ohm"] = json!(num(wire, "ohm") - 0.024);
+        }
+        if extra_mm > 0. || prior > 0. {
+            wire["conductor_ohm"] =
+                json!(1.72e-5 * num(wire, "mm") / (PI * num(wire, "core_mm").powi(2)));
+        }
+        route_wire(wire, &clip)?;
+        if extra_mm > 0. {
+            wire["henry"] = json!(num(wire, "henry") + paths::bend_delta_h(&clip));
+            wire["ohm"] = json!(num(wire, "ohm") + 0.024);
+        }
         self.view["shape"]["path"] = json!(clip.iter().copied().map(coords).collect::<Vec<_>>());
         self.view["shape"]["end"] = json!(coords(end));
         self.view["shape"]["g"] = json!(coords(frame));
